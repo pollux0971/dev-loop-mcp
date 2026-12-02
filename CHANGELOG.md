@@ -31,6 +31,7 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
     每個節點的驗收也照 feature 跑對應的步驟模組;`features/` 就不另外開 `test:features`(同一批測試不跑兩次)。
   - `scripts/accept.py` 認得用模組自己的相對路徑綁 feature 的寫法(`scenarios("../01-world/phase-1.feature")`,pytest-bdd 沒設 `bdd_features_base_dir` 時就是這樣找)。
   - `scripts/accept.py` 只把 `test_*.py` / `*_test.py` 交給 pytest:`conftest.py` 與共用的步驟模組不再被當成測試檔(以前會被多 import 一次)。
+  - setup 裝 `scripts/accept.py` 時連 `.dlm-install.json` 一起 commit(實跑:漏了它,工作區不乾淨,tick 會拒絕執行)。
   - 技術棧可以在 `stack.json` 的 `ships` 列出要跟 dlm 一起裝的範本檔(python:`scripts/accept.py`,裝在 `tools/stacks/python/template/`)。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。

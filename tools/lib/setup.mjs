@@ -150,7 +150,9 @@ export async function setup(root, { ask, detect, project: projectDetect, log = c
         if (!have) {
           atomicWrite(join(root, 'scripts', 'accept.py'), readFileSync(shippedTemplate(root, 'python', 'scripts/accept.py')));
           written.push('scripts/accept.py');
-          recordSeedFile(root, 'scripts/accept.py');
+          // and mark it as dlm's in the install manifest, which the setup commit must include (real run: the manifest was left
+          // modified, and doctor then said the tick would refuse to run)
+          if (recordSeedFile(root, 'scripts/accept.py')) written.push('.dlm-install.json');
         }
         accept = `${py3} scripts/accept.py`;
       }

@@ -35,8 +35,9 @@ export const DEFAULT_STACK = 'node-ts';
 export function recordSeedFile(target, file) {
   const p = join(resolve(target), MANIFEST);
   const m = readJson(p, null);
-  if (!m) return;
+  if (!m) return false;
   writeJson(p, { ...m, seed_files: [...new Set([...(m.seed_files ?? []), file])].sort() });
+  return true;
 }
 
 /** Returns [{ dest, content(Buffer), seed }]. With profile = 'existing' it does not include the stack template. */

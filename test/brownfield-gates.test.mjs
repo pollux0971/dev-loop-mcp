@@ -241,6 +241,7 @@ test('setup on an existing pytest-bdd project offers accept.py; accept replaces 
   assert.equal(readFileSync(join(proj, 'scripts/accept.py'), 'utf8'), readFileSync(join(REPO, 'stacks/python/template/scripts/accept.py'), 'utf8'));
   assert.equal(sh(proj, 'git ls-files scripts/accept.py'), 'scripts/accept.py', 'setup commits it');
   assert.ok(readJson(join(proj, '.dlm-install.json')).seed_files.includes('scripts/accept.py'));
+  assert.equal(sh(proj, 'git status --porcelain --untracked-files=no'), '', 'setup commits the manifest too (the tick refuses a dirty tree)');
   const cfg = loadConfig(proj);
   assert.deepEqual(cfg.gates.chain, ['check:dlm', 'test', 'accept']);
   assert.equal(cfg.gates.commands.accept, '.venv/bin/python scripts/accept.py');
