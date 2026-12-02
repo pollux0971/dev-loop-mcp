@@ -45,6 +45,8 @@ export function runGates(cwd, config, { log = () => {}, root = cwd } = {}) {
     results.push({ name, exit: r.code, ms: r.ms });
     log(`gate=${name} result=${r.code === 0 ? 'PASS' : 'FAIL'} exit=${r.code} ms=${r.ms}`);
     if (r.code !== 0) {
+      // v4.13: say it was the time limit, not a red test
+      if (r.code === 124) output += `\n[${name}] 超過時限(${Math.round(gateTimeoutMs(config, name) / 60000)} 分鐘)被停掉;要更久就設 dlm.config.json 的 gates.timeouts.${name}`;
       output += `\n[${name}] exit ${r.code}\n${known?.fresh ? `基線以外新紅的測試:${known.fresh.slice(0, 10).join(', ')}\n` : ''}${tail(r.stdout + r.stderr, 3000)}`;
     }
   }

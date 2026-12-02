@@ -30,7 +30,9 @@ python 專案的 intent / gherkin 寫執行方式時用 `.venv/bin/python script
 接手時跑一次 `dlm onboard`:測試基線(`docs/dlm-baseline.json`)、`docs/AS-IS.md` 草稿、ROADMAP v0。之後的規則:
 
 - **測試基線**:合併前的 gate 紅了,但失敗的測試全都在基線裡 → 算通過(主控台顯示 ≈)。多一個不在基線的紅就擋。
-  看得懂的輸出:pytest、unittest、go test、cargo test、node --test、vitest、jest、cucumber;看不懂的一律當紅。
+  看得懂的輸出:pytest(含 collection error)、unittest、go test、cargo test、node --test、vitest、jest、cucumber,
+  以及 ruff / flake8 / pylint、mypy、tsc、eslint、go vet(名字是「檔案:規則」);看不懂的一律當紅。基線有看不懂、超過時限、
+  之後才加、指令換了的 gate 時,收件匣會出現 `BASELINE` 一項並附修法(通常是修好後 `dlm baseline`)。
 - **characterize 棒**:節點的 `owns` 涵蓋主線上已有的程式檔時,提案自動加
   `"characterize": { "targets": [既有檔], "tests": [釘住它們的測試檔], "cmd": "只跑這些測試的指令" }`,pipeline 變成
   `characterize → test → dev`。characterize 棒只能寫 `tests`、不能改任何原始碼,`cmd` 必須在現在的程式上綠;

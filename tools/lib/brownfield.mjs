@@ -231,9 +231,15 @@ export function failingTests(output) {
   const text = String(output ?? '').replace(/\x1b\[[0-9;]*m/g, '');
   const out = new Set();
   const add = (s) => { const v = s.trim(); if (v) out.add(v); };
+  // v4.13: a check's file paths are printed absolute by some tools (eslint); dlm runs the baseline and the merge gate in different trees,
+  // so the part up to the tree is dropped and the same problem has the same name in both
+  const rel = (p) => p.replace(/^.*?\/\.dlm\/(?:baseline-tree|merge-tree|scratch\/[^/]+|sandboxes\/[^/]+|worktrees\/[^/]+)\//, '').replace(/^\.\//, '');
+  let eslintFile = null;
   for (const line of text.split('\n')) {
     let m;
     if ((m = line.match(/^(?:FAILED|ERROR) (\S+::\S+)/))) add(m[1]); // pytest
+    // v4.13: pytest collection error (the file did not import): `ERROR tests/test_x.py - ImportError ...`, no ::
+    else if ((m = line.match(/^ERROR (\S+\.py)(?:\s|$)/))) add(`${rel(m[1])}::<collection>`);
     else if ((m = line.match(/^(?:FAIL|ERROR): (\S+) \(([^)]+)\)/))) add(m[2].endsWith(`.${m[1]}`) ? m[2] : `${m[2]}.${m[1]}`); // unittest (since 3.11 the parentheses already contain the method name)
     else if ((m = line.match(/^\s*--- FAIL: (\S+)/))) add(m[1]); // go
     else if ((m = line.match(/^test (\S+) \.\.\. FAILED/))) add(m[1]); // cargo
@@ -241,8 +247,47 @@ export function failingTests(output) {
     else if ((m = line.match(/^\s*(?:FAIL|×|✗)\s+(\S+\.(?:test|spec)\.\S+\s+>\s+.+?)(?:\s+\d+ms)?$/))) add(m[1]); // vitest
     else if ((m = line.match(/^\s*●\s+(.+›.+)$/))) add(m[1]); // jest
     else if ((m = line.match(/^\s*\d+\) Scenario: (.+?)\s+#/))) add(m[1]); // cucumber
+    // v4.13 checks. A problem is named file:rule, without the line number, so editing lines above it does not make it "new"
+    else if ((m = line.match(/^(\S+?\.\w+):\d+:\d+: ([A-Z]{1,4}\d{2,4})\b/))) add(`${rel(m[1])}:${m[2]}`); // ruff / flake8 / pylint
+    else if ((m = line.match(/^(\S+?\.pyi?):\d+(?::\d+)?: error: .*?(?:\s+\[([a-z0-9-]+)\])?\s*$/))) add(`${rel(m[1])}:[${m[2] ?? 'error'}]`); // mypy
+    else if ((m = line.match(/^(\S+?\.[cm]?[jt]sx?)(?:\(\d+,\d+\):|:\d+:\d+ -) error (TS\d+):/))) add(`${rel(m[1])}:${m[2]}`); // tsc (plain / pretty)
+    else if ((m = line.match(/^(\S+?\.go):\d+:\d+: (.+)$/))) add(`${rel(m[1])}: ${m[2].replace(/\d+/g, 'N').trim()}`); // go vet
+    else if ((m = line.match(/^(\/\S+|\S+\.[cm]?[jt]sx?|\S+\.vue)$/))) eslintFile = rel(m[1]); // eslint (stylish): a file header line
+    else if (eslintFile && (m = line.match(/^\s+\d+:\d+\s+error\s+.+?\s{2,}(\S+)\s*$/))) add(`${eslintFile}:${m[1]}`);
   }
   return out.size ? [...out].sort() : null;
+}
+
+/**
+ * v4.13: what is wrong with the baseline for the current chain, as [{ gate, kind, detail, fix }]. Each one makes every merge red
+ * until it is fixed, so dlm shows them in the inbox and doctor instead of only in docs/dlm-baseline.json:
+ *   blind   - red on main and no test or problem names could be read from the output
+ *   timeout - stopped at its time limit on main (the output of a stopped run cannot be compared)
+ *   missing - in the chain but not in the baseline (a gate added after onboard)
+ *   changed - its command is not the one the baseline ran
+ */
+export function baselineProblems(root, config) {
+  if (config.project?.mode !== 'brownfield') return [];
+  const b = readBaseline(root);
+  if (!b) return [];
+  const pkgScripts = packageJson(root)?.scripts ?? {};
+  const out = [];
+  for (const name of config.gates.chain ?? []) {
+    if (name === 'check:dlm') continue;
+    const g = b.gates.find((x) => x.name === name);
+    const cmd = gateCommand(name, config, pkgScripts);
+    if (!g) { out.push({ gate: name, kind: 'missing', detail: `${name} 是基線之後才加的 gate,沒有基線`, fix: 'node tools/dlm.mjs baseline' }); continue; }
+    if (cmd && g.cmd && g.cmd !== cmd) { out.push({ gate: name, kind: 'changed', detail: `${name} 的指令換了(基線跑的是 ${g.cmd})`, fix: 'node tools/dlm.mjs baseline' }); continue; }
+    if (g.exit === 124) {
+      const min = Math.round(gateTimeoutMs(config, name) / 60000);
+      out.push({ gate: name, kind: 'timeout', detail: `${name} 在主線上跑超過時限(${min} 分鐘)被停掉`, fix: `把 dlm.config.json 的 gates.timeouts.${name} 設大一點(分鐘),再 dlm baseline` });
+      continue;
+    }
+    if (g.exit !== 0 && !g.failing?.length) {
+      out.push({ gate: name, kind: 'blind', detail: `${name} 在主線上就紅,而且看不出是哪些測試或錯誤`, fix: `先修好主線上的 ${name},再 dlm baseline;或把 ${name} 從 dlm.config.json 的 gates.chain 拿掉` });
+    }
+  }
+  return out;
 }
 
 export function readBaseline(root) {
@@ -284,7 +329,11 @@ export function recordBaseline(root, config, { log = () => {}, run } = {}) {
       const r = exec(cmd, name);
       const output = (r.stdout ?? '') + (r.stderr ?? '');
       const failing = r.code === 0 ? [] : failingTests(output);
-      gates.push({ name, cmd, exit: r.code, failing, ...(r.code !== 0 && !failing ? { note: '紅了但看不出是哪些測試;這個 gate 在修好之前每次合併都會擋', output_tail: tail(output, 800) } : {}) });
+      // a run stopped at its time limit has partial output: names read from it are not a baseline
+      const timedOut = r.code === 124;
+      const note = timedOut ? `超過時限(${Math.round(gateTimeoutMs(config, name) / 60000)} 分鐘)被停掉;調大 gates.timeouts.${name} 再 dlm baseline`
+        : r.code !== 0 && !failing ? '紅了但看不出是哪些測試;這個 gate 在修好之前每次合併都會擋' : null;
+      gates.push({ name, cmd, exit: r.code, failing: timedOut ? null : failing, ...(note ? { note, output_tail: tail(output, 800) } : {}) });
       log(`baseline ${name}: exit ${r.code}${failing?.length ? `(${failing.length} 個本來就紅)` : ''}`);
     }
   } finally {

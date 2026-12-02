@@ -20,6 +20,12 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   - 專案自己的 lint / 型別檢查(題目 id `checks`):ruff、mypy(有設定、而且裝在 virtualenv 裡才算)、`go vet`、npm 的 `lint` script。
   - **重跑 `dlm setup` 不再洗掉你手加的 gate**:chain 裡 setup 不會產生的名字和它們的指令都留著;setup 問過、這次你沒選的才拿掉。
   - 每個 gate 可以有自己的時限:`gates.timeouts`(分鐘,例 `{ "test": 60 }`),沒寫的用 `timeout_minutes`;基線也照這個。
+- **看不懂的紅不再悄悄擋住每一次合併**:
+  - 多認得幾種輸出:pytest 的 collection error(`ERROR tests/x.py - ImportError`,名字是 `tests/x.py::<collection>`)、ruff / flake8 / pylint、mypy、tsc、eslint(stylish)、go vet。
+    檢查類的問題用「檔案:規則」當名字(例 `src/a.py:F401`),不含行號:改了上面幾行,本來就有的問題不會變成「新紅」。絕對路徑會去掉 dlm 臨時樹的前綴,基線樹與合併樹的名字一樣。
+  - 基線出問題時,收件匣多一項 `BASELINE`(`dlm_get_inbox` 的 `baseline`),`dlm doctor` 也列出來,每項附修法:
+    看不出是哪些測試(blind)、在主線上就跑超過時限(timeout)、基線之後才加的 gate(missing)、指令換了(changed)。以前只寫在 `docs/dlm-baseline.json` 的 note 裡,要等到合併被擋才發現。
+  - 跑超過時限的 gate:基線不從被停掉的輸出讀名字;合併 gate 的輸出寫明是時限到了,不是測試紅。
 - **專案自己的 `features/`、`scripts/`、`contracts/` 算程式碼**:`.dlm-install.json` 從 4.13 起一定記 `seed_files`(dlm 建的檔),
   偵測既有程式時只跳過 dlm 寫的檔與狀態檔。以前整個 `features/**`、`scripts/**` 都被當成 dlm 的,既有專案的步驟定義不算程式、也不進 AS-IS 草稿。4.12 以前的安裝照舊。
 

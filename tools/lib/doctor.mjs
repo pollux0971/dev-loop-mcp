@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { keyPath } from './auth.mjs';
 import { depDirs, loadConfig, stripRemovedSettings } from './config.mjs';
 import { loadDag } from './dag.mjs';
-import { findVenv, gateCommand, readBaseline } from './brownfield.mjs';
+import { baselineProblems, findVenv, gateCommand, readBaseline } from './brownfield.mjs';
 import { CLIS, ROLES, accountsFile, loadAccounts, loginStatus } from './accounts.mjs';
 import { hasTestGate } from './gates.mjs';
 import { isLegacyProject, legacyEnvVars } from './legacy.mjs';
@@ -150,10 +150,11 @@ function checkGates(root, config) {
     const b = readBaseline(root);
     if (!b) out.push(warn('測試基線', '既有專案還沒記測試基線:主線上本來就紅的測試會擋住每一次合併', 'node tools/dlm.mjs onboard'));
     else {
-      const blind = b.gates.filter((g) => g.exit !== 0 && !g.failing?.length);
+      // v4.13: the same list the inbox shows (blind / timeout / missing / changed), one line each with its fix
+      const problems = baselineProblems(root, config);
       const red = b.gates.filter((g) => g.exit !== 0 && g.failing?.length);
-      if (blind.length) out.push(warn('測試基線', `${blind.map((g) => g.name).join(', ')} 在主線上就紅,而且看不出是哪些測試:修好之前每次合併都會擋`, '先修好(或讓測試指令輸出 pytest / unittest / go test 等標準格式),再 dlm baseline'));
-      else out.push(ok('測試基線', red.length ? `${red.map((g) => `${g.name} 有 ${g.failing.length} 個本來就紅`).join('、')}(合併時不算到 worker 頭上)` : '主線上專案的測試全綠'));
+      for (const p of problems) out.push(warn('測試基線', `${p.detail}:修好之前每次合併都會擋`, p.fix));
+      if (!problems.length) out.push(ok('測試基線', red.length ? `${red.map((g) => `${g.name} 有 ${g.failing.length} 個本來就紅`).join('、')}(合併時不算到 worker 頭上)` : '主線上專案的測試全綠'));
     }
   }
   // v4.12: which dependency folder the project needs comes from the stack (deps.setup)

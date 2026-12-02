@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
-import { brownfieldGates, detectProject, gateTimeoutMs, projectChecks, pytestTestpaths, recordBaseline } from '../tools/lib/brownfield.mjs';
+import { baselineProblems, brownfieldGates, detectProject, failingTests, gateTimeoutMs, projectChecks, pytestTestpaths, recordBaseline } from '../tools/lib/brownfield.mjs';
+import { doctor, renderDoctor } from '../tools/lib/doctor.mjs';
+import { inboxData, renderInbox } from '../tools/lib/inbox.mjs';
 import { loadConfig } from '../tools/lib/config.mjs';
 import { init } from '../tools/lib/install.mjs';
 import { setup } from '../tools/lib/setup.mjs';
@@ -136,4 +138,53 @@ test('setup on an existing Python project: offers the features suite; a rerun ke
   cfg = loadConfig(proj);
   assert.deepEqual(cfg.gates.chain, ['check:dlm', 'test', 'test:slow']);
   assert.equal(cfg.gates.commands['test:slow'], '.venv/bin/python -m pytest -q slow');
+});
+
+test('failing names: pytest collection errors and lint / type checks are read; paths are relative to the tree', () => {
+  assert.deepEqual(failingTests('ERROR tests/test_x.py - ImportError: no module named y\n'), ['tests/test_x.py::<collection>']);
+  assert.deepEqual(failingTests('src/a.py:3:1: F401 [*] `os` imported but unused\nsrc/a.py:9:1: F401 `re` imported but unused\n'), ['src/a.py:F401'],
+    'one name per file and rule: the line number is not part of it');
+  assert.deepEqual(failingTests('src/b.py:10: error: Argument 1 has incompatible type  [arg-type]\nsrc/c.py:1:5: error: no code here\nFound 2 errors\n'),
+    ['src/b.py:[arg-type]', 'src/c.py:[error]']);
+  assert.deepEqual(failingTests('web/x.ts(3,4): error TS2322: Type mismatch.\nweb/y.ts:3:4 - error TS2345: bad\n'), ['web/x.ts:TS2322', 'web/y.ts:TS2345']);
+  assert.deepEqual(failingTests('# example.com/pkg\n./pkg/a.go:3:2: unreachable code after line 12\n'), ['pkg/a.go: unreachable code after line N']);
+  const eslint = (tree) => `\n/home/u/game/.dlm/${tree}/src/app.js\n  3:5  error  'x' is defined but never used  no-unused-vars\n  4:1  warning  Unexpected console  no-console\n\n✖ 2 problems\n`;
+  assert.deepEqual(failingTests(eslint('baseline-tree')), ['src/app.js:no-unused-vars'], 'warnings do not count');
+  assert.deepEqual(failingTests(eslint('merge-tree')), failingTests(eslint('baseline-tree')), 'the same problem has the same name in both trees');
+});
+
+test('baseline problems: timeout, blind, missing and changed gates show in doctor and the inbox with their fix', { skip: !PY3 && 'no python3' }, async () => {
+  const proj = project(GAME);
+  venv(proj);
+  sh(proj, 'git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm "existing project"');
+  init(proj, { name: 'game', existing: true });
+  await setup(proj, { ask: async (q) => ({ platform: '2', worker_cmd: 'true' })[q.id] ?? '', detect: { claude: false }, log: quiet });
+  sh(proj, 'git add -A && git -c user.name=t -c user.email=t@t commit -qm setup --allow-empty');
+  const config = loadConfig(proj);
+  assert.deepEqual(baselineProblems(proj, config), [], 'no baseline yet: doctor already says to run onboard');
+
+  // the main suite times out, the features suite is red with output nobody can read
+  const b = recordBaseline(proj, config, { run: (cmd, name) => (name === 'test' ? { code: 124, stdout: 'FAILED tests/test_core.py::test_start\n', stderr: '' } : { code: 2, stdout: 'Segmentation fault\n', stderr: '' }) });
+  writeJson(join(proj, 'docs/dlm-baseline.json'), b);
+  assert.equal(b.gates[0].failing, null, 'names read from a stopped run are not a baseline');
+  assert.match(b.gates[0].note, /超過時限\(30 分鐘\)被停掉;調大 gates\.timeouts\.test/);
+  assert.deepEqual(baselineProblems(proj, config).map((p) => [p.gate, p.kind]), [['test', 'timeout'], ['test:features', 'blind']]);
+
+  // a gate added after the baseline, and a gate whose command changed
+  const raw = readJson(join(proj, 'dlm.config.json'));
+  raw.gates.chain.push('test:slow');
+  raw.gates.commands['test:slow'] = '.venv/bin/python -m pytest -q slow';
+  raw.gates.commands['test:features'] = '.venv/bin/python -m pytest -q features -x';
+  writeJson(join(proj, 'dlm.config.json'), raw);
+  sh(proj, 'git add -A && git -c user.name=t -c user.email=t@t commit -qm gates');
+  const now = loadConfig(proj);
+  assert.deepEqual(baselineProblems(proj, now).map((p) => [p.gate, p.kind]), [['test', 'timeout'], ['test:features', 'changed'], ['test:slow', 'missing']]);
+
+  const inbox = renderInbox(proj, { markSeen: false });
+  assert.match(inbox, /【要你決定的 · 3】/);
+  assert.match(inbox, /BASELINE  test 在主線上跑超過時限\(30 分鐘\)被停掉:修好之前每次合併都會擋 → 把 dlm\.config\.json 的 gates\.timeouts\.test 設大一點/);
+  assert.match(inbox, /BASELINE  test:slow 是基線之後才加的 gate,沒有基線:.*→ node tools\/dlm\.mjs baseline/);
+  assert.equal(inboxData(proj).baseline.length, 3);
+  const doc = renderDoctor(await doctor(proj));
+  assert.match(doc, /⚠ 測試基線:test:features 的指令換了/);
 });

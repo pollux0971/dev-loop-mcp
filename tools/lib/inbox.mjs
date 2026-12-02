@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { verifyVerbatim } from './auth.mjs';
+import { baselineProblems } from './brownfield.mjs';
 import { loadConfig } from './config.mjs';
 import { getNode, loadDag } from './dag.mjs';
 import { writeConfigBaseline } from './git.mjs';
@@ -78,6 +79,8 @@ export function inboxData(root, { markSeen = false } = {}) {
     counts: { done: snap.counts.done, nodes: snap.counts.nodes, in_progress: snap.in_progress.length, review: snap.review.length, dispatchable: snap.dispatchable.length, blocked: snap.blocked.length },
     budget: { today_usd: snap.budget.today_usd, daily_usd: snap.budget.daily_usd },
     warnings: snap.warnings,
+    // v4.13: an existing project's baseline that will make every merge red (blind / timeout / missing / changed), see baselineProblems
+    baseline: baselineProblems(root, config),
   };
   if (markSeen) append(root, 'dlm-cli', 'inbox_viewed', {});
   return result;
@@ -86,7 +89,7 @@ export function inboxData(root, { markSeen = false } = {}) {
 export function renderInbox(root, { markSeen = true } = {}) {
   const d = inboxData(root, { markSeen });
   const out = [];
-  out.push(`【要你決定的 · ${d.decisions.length + d.e2e.length + (d.halted ? 1 : 0)}】`);
+  out.push(`【要你決定的 · ${d.decisions.length + d.e2e.length + d.baseline.length + (d.halted ? 1 : 0)}】`);
   if (d.halted) out.push(`HALT  系統停機中:${d.halted.reason} → 說「恢復」我就寫 resume`);
   for (const q of d.decisions) {
     const opts = q.options.map((o) => `${o.key} ${o.label}`).join(' / ');
@@ -99,7 +102,8 @@ export function renderInbox(root, { markSeen = true } = {}) {
     for (const c of n.try ?? []) out.push(`    怎麼跑:${c}`);
     if (!n.scenarios.length) out.push('    ⚠ 這個整合點的 gherkin 沒有 @e2e 場景;照理不該發生,請要求補場景');
   }
-  if (!d.decisions.length && !d.e2e.length && !d.halted) out.push('(沒有)');
+  for (const b of d.baseline) out.push(`BASELINE  ${b.detail}:修好之前每次合併都會擋 → ${b.fix}`);
+  if (!d.decisions.length && !d.e2e.length && !d.baseline.length && !d.halted) out.push('(沒有)');
   const s = d.since;
   const c = d.counts;
   out.push('');
