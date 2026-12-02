@@ -38,6 +38,10 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
   端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。
   實測一個自架的 27B 模型(關掉 thinking、temperature 0):claim-supported 與 scenario-honesty 各一真一假,兩種問法各 3 次,24 次全對、兩種問法一致,每次約 3 秒。
+- **跑專案自己的測試寫出來的檔,不再算 worker 越界**:新增或改到的檔如果被專案的 `.gitignore` 忽略、又不在這一棒的 `allowed_paths` 裡(測試報告、log、快取、
+  缺檔時自動產生的本機設定),留在用完即丟的副本裡,不同步、不 commit、不算越界;指到這種路徑的 symlink 也一樣。`worker_done` 事件記 `dropped_ignored`(幾個)。
+  實跑:遊戲的測試會寫 `dev/reports/degraded-witness/*.jsonl` 和一個指到最新一份的 symlink(都被 ignore),每一棒只要跑了測試就被退回,連續 3 次後卡住。
+  會被合併的檔一個都沒少檢查:沒被 ignore 的 symlink、`.git`、`.dlm`、依賴資料夾照樣是 sandbox-escape。以前「寫到被 ignore 的路徑 = paths FAIL」的測試改成這個新行為。
 - **專案自己的 `features/`、`scripts/`、`contracts/` 算程式碼**:`.dlm-install.json` 從 4.13 起一定記 `seed_files`(dlm 建的檔),
   偵測既有程式時只跳過 dlm 寫的檔與狀態檔。以前整個 `features/**`、`scripts/**` 都被當成 dlm 的,既有專案的步驟定義不算程式、也不進 AS-IS 草稿。4.12 以前的安裝照舊。
 

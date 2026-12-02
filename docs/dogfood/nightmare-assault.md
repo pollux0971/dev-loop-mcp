@@ -44,6 +44,14 @@ nightmare-assault 是一個既有的 Python 專案(LLM 驅動的文字恐怖遊�
 
 另外:Verifier 改用自架的 27B 模型(`tools/openai-chat.mjs`),真的題目 24 次全對、兩種問法一致,每次約 3 秒。
 
+## 第一版施工(2026-12-02 晚上起)
+
+| # | 碰到什麼 | 別的專案也會碰到? | 結果 |
+|---|---|---|---|
+| F9 | `dlm setup` 裝 `scripts/accept.py` 時改了 `.dlm-install.json` 卻沒 commit,doctor 說 tick 會拒絕執行 | 會 | 4.13 修(`9d8607f`) |
+| F10 | 在專案裡跑專案自己的 `tools/dlm.mjs upgrade`:ENOENT 堆疊(README 也寫成「在專案裡跑 `dlm upgrade`」) | 會 | 4.13 修(`8af9586`) |
+| F11 | 每一棒只要跑了專案的測試就被退回:測試寫出 `dev/reports/degraded-witness/*.jsonl` 和一個 symlink,缺設定檔時還自動產生 `config/config.json`,全都在專案的 `.gitignore` 裡。characterize 棒 2 次、test 棒 3 次全是這個原因,之後卡住等使用者 | 會:測試報告、log、快取 | 4.13 修:被專案 ignore、不在 allowed_paths 的檔留在副本,不算越界 |
+
 ## 還沒解決
 
 | # | 是什麼 | 打算 |

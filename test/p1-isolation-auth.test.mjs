@@ -55,13 +55,30 @@ describe('#14 worker 不碰 .git', () => {
     await waitWorkers(proj);
   });
 
-  test('寫到被 ignore 的路徑 → 一樣被 paths 抓到', async () => {
+  // v4.13: files the project's .gitignore ignores are output of running the project's commands (test reports, logs): they stay in
+  // the throwaway copy, are never committed, and do not send the leg back. Before, writing them was a paths FAIL and a symlink to one a
+  // sandbox-escape FAIL, so a project whose test suite writes a report could never pass a leg that ran the suite (real run).
+  test('寫到被 ignore 的路徑(含 symlink)→ 留在副本、不 commit、不算越界', async () => {
     const proj = makeProject({ mode: 'ignored' });
     addNode(proj, CALC, CALC_GHERKIN);
+    const s = await tickUntil(proj, (st) => st.nodes.get('calc/v1').status === 'done');
+    assert.equal(s.nodes.get('calc/v1').status, 'done');
+    const done = readEvents(proj).filter((e) => e.type === 'worker_done' && e.dropped_ignored);
+    assert.ok(done.length >= 1 && done.every((e) => e.dropped_ignored === 2), 'reports/leak.txt and the reports/latest.txt link were left in the copy');
+    assert.equal(sh(proj, 'git log --all --name-only --format= -- reports'), '', 'never committed on any branch');
+    assert.ok(!existsSync(join(proj, 'reports/leak.txt')));
+    assert.ok(!readEvents(proj).some((e) => e.type === 'reject'));
+    await waitWorkers(proj);
+  });
+
+  test('symlink 不在被 ignore 的路徑 → 還是 sandbox-escape FAIL', async () => {
+    const proj = makeProject({ mode: 'symlink' });
+    addNode(proj, CALC, CALC_GHERKIN);
     await tickUntil(proj, () => readEvents(proj).some((e) => e.type === 'reject'));
-    const paths = lastVerify(proj).results.find((r) => r.check === 'paths');
-    assert.equal(paths.outcome, 'FAIL');
-    assert.match(paths.detail, /reports\/leak\.txt/);
+    const rej = readEvents(proj).find((e) => e.type === 'reject');
+    const esc = rej.findings.find((f) => f.check === 'sandbox-escape');
+    assert.ok(esc, 'sandbox-escape');
+    assert.match(esc.detail, /packages\/calc\/src\/host\.txt\(建立 symlink/);
     await waitWorkers(proj);
   });
 });

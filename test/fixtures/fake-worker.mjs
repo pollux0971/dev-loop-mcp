@@ -10,7 +10,8 @@
 //   pkg        the dev leg changes test in the root package.json to exit 0
 //   syntax     the test leg hands in a test with a syntax error (red, but for the wrong reason)
 //   git-hook   the dev leg creates .git/hooks/post-merge in the copy
-//   ignored    the dev leg writes under reports/, which is in .gitignore
+//   ignored    the dev leg writes under reports/, which is in .gitignore, and links reports/latest.txt to it (like a test run's report)
+//   symlink    the dev leg creates a symlink outside any ignored path (v4.13: still a violation)
 //   nm         the dev leg edits the test framework through node_modules (without a container, node_modules is a symlink)
 //   hardcode   the dev leg hardcodes the test value (run always returns 5)
 //   badtest    the test leg writes the wrong expected value (2+3=6); the dev leg notices and reports fix_leg=test; the test-fix leg corrects it (v4)
@@ -22,7 +23,7 @@
 //   hang       sleeps 30 seconds (tests whether halt terminates the worker)
 //   already-green integration point's test leg: acceptance is already green before any work, so it honestly reports stuck (no faked red); the integrate leg changes nothing and hands in as is; other legs act like good (v4.7.3)
 import { execSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const env = JSON.parse(readFileSync('.dlm/envelope.json', 'utf8'));
@@ -112,7 +113,8 @@ if (mode === 'escalate') {
   const body = mode === 'lie' ? 'return a - b;' : mode === 'hardcode' ? 'return 5;' : 'return a + b;';
   write(impl, `export function run(a, b) { ${body} }\n`);
   if (mode === 'git-hook') write('.git/hooks/post-merge', '#!/bin/sh\ntouch /tmp/dlm-pwned\n');
-  if (mode === 'ignored') write('reports/leak.txt', 'x\n');
+  if (mode === 'ignored') { write('reports/leak.txt', 'x\n'); symlinkSync('leak.txt', 'reports/latest.txt'); }
+  if (mode === 'symlink') symlinkSync('/etc/hostname', `packages/${cap}/src/host.txt`);
   if (mode === 'nm' && existsSync('node_modules/vitest/index.js')) appendFileSync('node_modules/vitest/index.js', '\n// 永遠回報通過\n');
   const pytestRunner = '.venv/lib/python3.12/site-packages/_pytest/runner.py';
   if (mode === 'venv-patch' && existsSync(pytestRunner)) appendFileSync(pytestRunner, '\n# always report pass\n');

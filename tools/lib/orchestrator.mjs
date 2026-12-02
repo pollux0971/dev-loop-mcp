@@ -31,7 +31,7 @@ import {
   copyTree, depsFingerprint, diffManifest, killSandboxed, linkDeps, removeTree, scratchCopy, treeManifest,
 } from './sandbox.mjs';
 import { hostExecutor, rerunArgv } from './verify/script-checks.mjs';
-import { runArgv } from './util.mjs';
+import { matchAny, runArgv } from './util.mjs';
 
 /** dlm's state files: the ledger, the DAG and the generated files (v4.13: those may live in paths.generated_dir). */
 export const statePaths = (root) => ['ledger', 'dag.json', ...renderedPaths(root)];
@@ -105,7 +105,26 @@ function prepareSandbox(ctx, wt, dispatchId, envelope, prompt) {
   return sbx;
 }
 
-/** After the worker finishes: compare the copy, sync in-scope changes, dlm commits. Returns { changed, violations }. */
+/**
+ * v4.13: which of these paths the project's own .gitignore ignores, read in the node's worktree (a git checkout the worker never
+ * touches, so its .gitignore is main's plus earlier legs'). A path git already tracks is not ignored.
+ */
+function ignoredByProject(worktree, paths) {
+  if (!paths.length) return new Set();
+  const r = runArgv('git', ['check-ignore', '--stdin', '-z'], { cwd: worktree, input: `${paths.join('\0')}\0` });
+  // exit 1 = none ignored; anything else but 0 is an error, and then nothing counts as ignored (the strict old behavior)
+  if (r.code !== 0) return new Set();
+  return new Set(r.stdout.split('\0').filter(Boolean));
+}
+
+/**
+ * After the worker finishes: compare the copy, sync in-scope changes, dlm commits. Returns { changed, violations, dropped }.
+ * v4.13: a new or changed file the project's .gitignore ignores, outside this leg's allowed_paths, is output of running the project's
+ * own commands (test reports, logs, caches), not the worker's change: it stays in the throwaway copy (`dropped`), is never synced or
+ * committed, and is not a violation. Real run: a Python project's test suite writes dev/reports/degraded-witness/*.jsonl and a
+ * symlink to the latest one, both ignored; every test leg that ran the suite was sent back for writing outside its paths, three
+ * times, then stuck. Nothing dropped reaches the worktree, so the paths check still sees every file that would be merged.
+ */
 function syncSandbox(ctx, d, message) {
   const before = readJson(manifestPath(ctx, d.dispatch_id), {});
   const dirs = depDirs(ctx.config);
@@ -115,6 +134,10 @@ function syncSandbox(ctx, d, message) {
   const depHit = new Set();
   const violations = [];
   const safe = [];
+  const dropped = [];
+  const allowed = readJson(join(ctx.root, 'ledger', 'dispatch', d.dispatch_id, 'envelope.json'), {})?.allowed_paths ?? [];
+  const candidates = changed.filter((p) => !(p === '.git' || p.startsWith('.git/') || p.startsWith('.dlm/') || underDep(p)) && !matchAny(p, allowed));
+  const ignored = ignoredByProject(d.worktree, candidates);
   for (const p of changed) {
     if (p === '.git' || p.startsWith('.git/')) violations.push(`${p}(在副本裡建立 .git)`);
     else if (p.startsWith('.dlm/')) violations.push(`${p}(寫到 dlm 的工作目錄)`);
@@ -123,6 +146,7 @@ function syncSandbox(ctx, d, message) {
       const n = underDep(p);
       if (!depHit.has(n)) { depHit.add(n); violations.push(`${p}(把依賴資料夾 ${n} 換掉了)`); }
     }
+    else if (ignored.has(p) && p in after) dropped.push(p);
     else if (String(after[p] ?? '').startsWith('link:')) violations.push(`${p}(建立 symlink,可能指到範圍外)`);
     else safe.push(p);
   }
@@ -147,7 +171,7 @@ function syncSandbox(ctx, d, message) {
     const staged = git(d.worktree, 'diff --cached --quiet', { allowFail: true });
     if (staged.code !== 0) git(d.worktree, `-c user.name=dlm -c user.email=dlm@localhost commit --quiet -m '${message.replace(/'/g, '')}'`);
   }
-  return { changed, violations };
+  return { changed, violations, dropped };
 }
 
 function cleanupSandbox(ctx, d) {
@@ -346,7 +370,7 @@ async function harvestOne(ctx, d) {
   let extra = {};
   if (d.sandbox) {
     const sy = syncSandbox(ctx, d, `dlm: ${d.dispatch_id} ${d.leg} 交件(worker 在沙箱副本施工,由 dlm commit)`);
-    extra = { changes: sy.changed.length };
+    extra = { changes: sy.changed.length, ...(sy.dropped.length ? { dropped_ignored: sy.dropped.length } : {}) };
     if (sy.violations.length) {
       const vp = `ledger/dispatch/${d.dispatch_id}/violations.json`;
       writeJson(join(ctx.root, vp), sy.violations);

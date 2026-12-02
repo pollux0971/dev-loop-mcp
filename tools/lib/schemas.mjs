@@ -266,7 +266,7 @@ export const EVENT_FIELDS = {
   launched: { required: ['dispatch_id', 'pid'], props: { dispatch_id: str, pid: { type: 'integer' }, container: str, nm_fingerprint: str } },
   worker_done: {
     required: ['dispatch_id', 'commit', 'report_path'],
-    props: { dispatch_id: str, commit: str, report_path: str, changes: { type: 'integer', minimum: 0 }, violations_path: str },
+    props: { dispatch_id: str, commit: str, report_path: str, changes: { type: 'integer', minimum: 0 }, violations_path: str, dropped_ignored: { type: 'integer', minimum: 1 } },
   },
   worker_blocked: { required: ['dispatch_id', 'reason'], props: { dispatch_id: str, reason: str, spawn: { type: 'object' }, report_path: str, violations_path: str, fix_leg: { enum: ['test'] } } },
   // class: infra (429, 5xx, connection, failed to start) does not count as a worker attempt and is re-dispatched with backoff; quality counts as one attempt as usual
