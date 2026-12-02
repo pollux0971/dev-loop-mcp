@@ -43,6 +43,11 @@ export function recordSeedFile(target, file) {
 /** Returns [{ dest, content(Buffer), seed }]. With profile = 'existing' it does not include the stack template. */
 export function plannedFiles(name, { profile = 'full', stack = DEFAULT_STACK } = {}) {
   const payload = join(REPO_ROOT, 'payload');
+  // v4.13: the copy of dlm inside a project (tools/dlm.mjs) has no payload to install from (real run: `node tools/dlm.mjs upgrade`
+  // in a project printed an ENOENT stack trace)
+  if (!existsSync(payload)) {
+    throw new DlmError('這是專案裡的 dlm(tools/dlm.mjs),沒有可以安裝的檔。用 dev-loop-mcp 的:node <dev-loop-mcp>/tools/dlm.mjs init / upgrade,或 MCP 的 dlm_upgrade_project');
+  }
   const seedGlobs = readFileSync(join(payload, '.dlm-seed-only'), 'utf8').split('\n').map((s) => s.trim()).filter((s) => s && !s.startsWith('#'));
   const out = [];
   const add = (dir, f, dest) => {

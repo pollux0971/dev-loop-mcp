@@ -106,7 +106,7 @@ claude mcp list        # → dlm: node …/tools/dlm.mjs mcp - ✔ Connected
 然後重開 Claude Code,`/mcp` 會看到 `dlm`,有 38 個工具、4 個 prompts。
 
 - **要從 dev-loop-mcp 的資料夾裝。** 專案裡那份 dlm 沒有 `payload/`,不能建專案。
-- **更新:** `git pull`,再跑一次 `dlm mcp install`。每個專案在專案裡跑 `dlm upgrade`,或用 `dlm_upgrade_project` 工具。
+- **更新:** `git pull`,再跑一次 `dlm mcp install`。每個專案在專案裡跑 `node <dev-loop-mcp>/tools/dlm.mjs upgrade`(專案自己的 `tools/dlm.mjs` 沒有可以安裝的檔),或用 `dlm_upgrade_project` 工具。
 - **移除:** `claude mcp remove dlm -s user`。專案和它們的帳本都不會動。
 
 ## 從 dp 升級(4.7.3 及以前)

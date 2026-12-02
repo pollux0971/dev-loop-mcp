@@ -12,6 +12,7 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
     記在 `.dlm-install.json` 的 `relocated`,`dlm upgrade` 照舊更新改名後的檔。兩個名字都被用了才算衝突。只有指令會改名:dlm 的程式與規則檔撞名還是衝突。
   - 專案已經有自己的 `STATUS.md`、`DECISIONS.md` 或 `standalone.json` 時,dlm 的三個產生檔一起放 `docs/dlm/`(`dlm.config.json` 新設定 `paths.generated_dir`),
     根目錄那幾個是專案的檔,不再被 worker 禁寫。以前 dlm 每次存狀態都把專案自己的 `standalone.json` 重新產生成 `{}`。新專案的位置不變。
+  - 在專案裡用專案自己的 `tools/dlm.mjs` 跑 `upgrade` / `init`:說要用 dev-loop-mcp 的 dlm,不再印 ENOENT 的堆疊(README 原本也寫錯成「在專案裡跑 `dlm upgrade`」)。
   - `dlm doctor` 最後一行用實際裝的收件匣指令(`/inbox` 或 `/dlm-inbox`)。
 - **合併前跑專案真正的檢查**:
   - pytest 的 `testpaths` 沒包含、但有測試的資料夾(裡面有 `conftest.py`,或至少兩個測試檔),`dlm setup` 會問要不要也跑(題目 id `test_suites`)。

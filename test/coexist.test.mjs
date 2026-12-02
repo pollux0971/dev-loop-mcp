@@ -148,3 +148,12 @@ test('after install, the project\'s own features/steps and scripts count as code
   assert.equal(before, 4);
   assert.equal(d.code_files, 4, 'tools/dlm.mjs and the rest of dlm are not the project\'s code');
 });
+
+test('the dlm copy inside a project cannot install: upgrade says to use dev-loop-mcp\'s, no stack trace', () => {
+  const proj = existingProject();
+  init(proj, { name: 'game', existing: true });
+  const r = run('node tools/dlm.mjs upgrade', { cwd: proj });
+  assert.notEqual(r.code, 0);
+  assert.match(r.stderr + r.stdout, /這是專案裡的 dlm\(tools\/dlm\.mjs\),沒有可以安裝的檔/);
+  assert.doesNotMatch(r.stderr + r.stdout, /ENOENT|at plannedFiles/);
+});
