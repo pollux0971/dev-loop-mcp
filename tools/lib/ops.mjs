@@ -273,7 +273,7 @@ export function haltOp(root, { reason, keep_workers = false } = {}) {
 }
 
 /**
- * Non-interactive dlm setup. The keys of answers are the question ids (mode, test_cmd, platform, worker_cmd, verifier, autonomy, critic,
+ * Non-interactive dlm setup. The keys of answers are the question ids (mode, test_cmd, test_suites, checks, platform, worker_cmd, verifier, autonomy, critic,
  * budget, parallel, npm_install, commit); missing ones use defaults; npm_install defaults to not installing (it downloads, a few minutes).
  */
 export async function setupOp(root, { answers = {} } = {}) {

@@ -98,6 +98,8 @@ export const configSchema = {
       additionalProperties: false,
       properties: {
         chain: strArr, timeout_minutes: { type: 'integer', minimum: 1 }, install: { enum: ['auto', 'link', 'ci-offline'] },
+        // v4.13: per-gate time limit in minutes (e.g. { "test": 60 }); a gate not listed uses timeout_minutes
+        timeouts: { type: 'object', additionalProperties: { type: 'integer', minimum: 1 } },
         // v4.5: the command each name in the chain maps to (e.g. { "test": "python3 -m pytest -q" }). Names not listed still run as npm scripts
         commands: { type: 'object', additionalProperties: str },
       },

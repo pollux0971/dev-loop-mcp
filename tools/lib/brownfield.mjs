@@ -103,6 +103,7 @@ export function detectProject(root) {
   }
   if (!test.how && has('Makefile') && /^test:/m.test(read('Makefile'))) test = { cmd: 'make test', how: 'Makefile 的 test' };
   const tests = files.filter((f) => matchAny(f, TEST_PATTERNS[language] ?? []));
+  const isPytest = /-m pytest\b/.test(test.cmd ?? '');
   return {
     language,
     test,
@@ -111,30 +112,121 @@ export function detectProject(root) {
     suggested_mode: code.length ? 'brownfield' : 'greenfield',
     scripts: Object.keys(pkg?.scripts ?? {}),
     venv,
+    suites: isPytest ? extraPytestSuites(root, files, test.cmd) : [],
+    checks: projectChecks(root, { language, venv, scripts: Object.keys(pkg?.scripts ?? {}) }),
   };
+}
+
+/**
+ * v4.13: pytest's testpaths (pyproject.toml [tool.pytest.ini_options], pytest.ini, setup.cfg [tool:pytest]), or null when none is set.
+ * Only the plain forms are read: a TOML array of strings, or an ini value of space-separated paths.
+ */
+export function pytestTestpaths(root) {
+  const read = (f) => { try { return readFileSync(join(root, f), 'utf8'); } catch { return ''; } };
+  const section = (text, header) => {
+    const i = text.indexOf(header);
+    if (i < 0) return '';
+    const rest = text.slice(i + header.length);
+    const next = rest.search(/^\[/m);
+    return next < 0 ? rest : rest.slice(0, next);
+  };
+  const toml = section(read('pyproject.toml'), '[tool.pytest.ini_options]').match(/^testpaths\s*=\s*\[([^\]]*)\]/m);
+  if (toml) return [...toml[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1].replace(/\/+$/, ''));
+  for (const [f, h] of [['pytest.ini', '[pytest]'], ['setup.cfg', '[tool:pytest]'], ['tox.ini', '[pytest]']]) {
+    const ini = section(read(f), h).match(/^testpaths\s*=\s*(.+)$/m);
+    if (ini) return ini[1].trim().split(/\s+/).map((x) => x.replace(/\/+$/, ''));
+  }
+  return null;
+}
+
+/**
+ * v4.13: test folders pytest's testpaths leave out (real run: a project's gherkin step modules under features/ never ran in the merge
+ * gate, because testpaths was ["tests"] and the gate ran bare pytest). Each top-level folder outside testpaths that has a conftest.py
+ * or at least two test files is offered as its own gate `test:<folder>`: its own pytest process, so its conftest cannot clash with the
+ * main suite's. One stray test file is not a suite.
+ */
+function extraPytestSuites(root, files, testCmd) {
+  const paths = pytestTestpaths(root);
+  if (!paths?.length) return [];
+  const inside = (f) => paths.some((p) => p === '.' || f === p || f.startsWith(`${p}/`));
+  const isTest = (f) => /(^|\/)(test_[^/]*|[^/]*_test)\.py$/.test(f);
+  const byDir = new Map();
+  for (const f of files) {
+    if (!f.includes('/') || inside(f)) continue;
+    const top = f.split('/')[0];
+    const cur = byDir.get(top) ?? { tests: 0, conftest: false };
+    if (isTest(f)) cur.tests += 1;
+    if (basename(f) === 'conftest.py') cur.conftest = true;
+    byDir.set(top, cur);
+  }
+  const py = testCmd.match(/^(\S+) -m pytest\b/)?.[1] ?? 'python3';
+  return [...byDir.entries()]
+    .filter(([, v]) => v.tests > 0 && (v.conftest || v.tests >= 2))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([dir, v]) => ({ name: `test:${dir}`, cmd: `${py} -m pytest -q ${dir}`, dir, tests: v.tests }));
+}
+
+/**
+ * v4.13: lint and type checks the project already set up (they used to stay out of the merge gate). A check is offered only when it is
+ * both configured and installed where the gate can run it: ruff / mypy need their config and the binary in the project's virtualenv,
+ * npm needs a `lint` / `typecheck` script, go always has `go vet`. Returns [{ name, cmd (null = the npm script), how }].
+ */
+export function projectChecks(root, { language, venv, scripts = [] }) {
+  const has = (f) => existsSync(join(root, f));
+  const read = (f) => { try { return readFileSync(join(root, f), 'utf8'); } catch { return ''; } };
+  const out = [];
+  if (language === 'python' && venv) {
+    const pyproject = read('pyproject.toml');
+    if ((/^\[tool\.ruff/m.test(pyproject) || has('ruff.toml') || has('.ruff.toml')) && has(`${venv}/bin/ruff`)) {
+      out.push({ name: 'lint', cmd: `${venv}/bin/ruff check .`, how: 'ruff 設定' });
+    }
+    if ((/^\[tool\.mypy/m.test(pyproject) || has('mypy.ini') || has('.mypy.ini') || /^\[mypy\]/m.test(read('setup.cfg'))) && has(`${venv}/bin/mypy`)) {
+      out.push({ name: 'typecheck', cmd: `${venv}/bin/python -m mypy .`, how: 'mypy 設定' });
+    }
+  }
+  if (language === 'go') out.push({ name: 'lint', cmd: 'go vet ./...', how: 'go vet' });
+  if (language === 'node') {
+    if (scripts.includes('lint')) out.push({ name: 'lint', cmd: null, how: 'package.json 的 lint script' });
+  }
+  return out;
 }
 
 /**
  * Gate setup for brownfield: dlm's own checks + the project's existing scripts + the project's test command.
  * Do not force the template's typecheck / accept (existing projects mostly lack them, and a missing script would keep the gate red forever).
+ * v4.13: plus the extra test suites and checks the user picked (detectProject suites / checks), and whatever the user had added to the
+ * chain and commands by hand: re-running setup used to replace both, so a hand-added gate silently stopped running.
  */
-export function brownfieldGates(detect, testCmd) {
+export function brownfieldGates(detect, testCmd, { prev = null, suites = [], checks = [] } = {}) {
   const scripts = new Set(detect.scripts);
   const chain = ['check:dlm'];
-  if (scripts.has('typecheck')) chain.push('typecheck');
-  chain.push('test');
-  if (scripts.has('accept')) chain.push('accept');
   const commands = {};
+  for (const c of checks) {
+    if (chain.includes(c.name)) continue;
+    chain.push(c.name);
+    if (c.cmd) commands[c.name] = c.cmd;
+  }
+  if (scripts.has('typecheck') && !chain.includes('typecheck')) chain.push('typecheck');
+  chain.push('test');
   if (testCmd) commands.test = testCmd;
+  for (const s of suites) {
+    if (chain.includes(s.name)) continue;
+    chain.push(s.name);
+    commands[s.name] = s.cmd;
+  }
+  if (scripts.has('accept')) chain.push('accept');
+  // keep the user's own additions: chain names setup does not produce (placed before accept, which stays last), and their commands.
+  // A suite or check setup offered and the user left out this time is dropped, not kept as an "addition".
+  const offered = new Set([...(detect.suites ?? []), ...(detect.checks ?? [])].map((x) => x.name));
+  const kept = (prev?.chain ?? []).filter((n) => !chain.includes(n) && !offered.has(n));
+  if (kept.length) {
+    const at = chain.includes('accept') ? chain.indexOf('accept') : chain.length;
+    chain.splice(at, 0, ...kept);
+  }
+  for (const [n, c] of Object.entries(prev?.commands ?? {})) if (!(n in commands) && chain.includes(n)) commands[n] = c;
   return { chain, commands };
 }
 
-// ------------------------------------------------------------------ which tests failed
-
-/**
- * Pull the failing test names out of the test output. If none can be found -> null (if we can't read it, we can't say "same as the baseline").
- * Supports: pytest, unittest, go test, cargo test, node --test, vitest, jest, cucumber.
- */
 export function failingTests(output) {
   const text = String(output ?? '').replace(/\x1b\[[0-9;]*m/g, '');
   const out = new Set();
@@ -183,13 +275,13 @@ export function recordBaseline(root, config, { log = () => {}, run } = {}) {
   const gates = [];
   try {
     linkDeps(root, dir, depDirs(config));
-    const exec = run ?? ((cmd) => sandboxExec(config, 'gates', cmd, { cwd: dir, timeoutMs: config.gates.timeout_minutes * 60000 }));
+    const exec = run ?? ((cmd, name) => sandboxExec(config, 'gates', cmd, { cwd: dir, timeoutMs: gateTimeoutMs(config, name) }));
     const scripts = packageJson(dir)?.scripts ?? {};
     for (const name of config.gates.chain) {
       if (name === 'check:dlm') continue;
       const cmd = gateCommand(name, config, scripts);
       if (!cmd) { gates.push({ name, exit: 127, failing: null, note: '不是 npm script,gates.commands 也沒有' }); continue; }
-      const r = exec(cmd);
+      const r = exec(cmd, name);
       const output = (r.stdout ?? '') + (r.stderr ?? '');
       const failing = r.code === 0 ? [] : failingTests(output);
       gates.push({ name, cmd, exit: r.code, failing, ...(r.code !== 0 && !failing ? { note: '紅了但看不出是哪些測試;這個 gate 在修好之前每次合併都會擋', output_tail: tail(output, 800) } : {}) });
@@ -204,6 +296,12 @@ export function recordBaseline(root, config, { log = () => {}, run } = {}) {
 }
 
 /** The command that one name in the chain actually runs; null = not found. */
+/** v4.13: one gate's time limit: gates.timeouts[name] minutes, else gates.timeout_minutes. */
+export function gateTimeoutMs(config, name) {
+  const own = config.gates?.timeouts?.[name];
+  return (Number.isInteger(own) && own > 0 ? own : config.gates.timeout_minutes) * 60 * 1000;
+}
+
 export function gateCommand(name, config, scripts) {
   const mapped = config.gates.commands?.[name];
   if (mapped) return mapped;

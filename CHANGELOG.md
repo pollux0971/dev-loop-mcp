@@ -13,6 +13,13 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   - 專案已經有自己的 `STATUS.md`、`DECISIONS.md` 或 `standalone.json` 時,dlm 的三個產生檔一起放 `docs/dlm/`(`dlm.config.json` 新設定 `paths.generated_dir`),
     根目錄那幾個是專案的檔,不再被 worker 禁寫。以前 dlm 每次存狀態都把專案自己的 `standalone.json` 重新產生成 `{}`。新專案的位置不變。
   - `dlm doctor` 最後一行用實際裝的收件匣指令(`/inbox` 或 `/dlm-inbox`)。
+- **合併前跑專案真正的檢查**:
+  - pytest 的 `testpaths` 沒包含、但有測試的資料夾(裡面有 `conftest.py`,或至少兩個測試檔),`dlm setup` 會問要不要也跑(題目 id `test_suites`)。
+    每個資料夾是自己的 gate `test:<資料夾>`、自己一個 pytest 行程,資料夾裡的 conftest 不會跟主套件打架;基線也分開記。
+    實跑:遊戲的 `testpaths = ["tests"]`,`features/` 底下的 gherkin 步驟在合併 gate 裡從來沒跑過。
+  - 專案自己的 lint / 型別檢查(題目 id `checks`):ruff、mypy(有設定、而且裝在 virtualenv 裡才算)、`go vet`、npm 的 `lint` script。
+  - **重跑 `dlm setup` 不再洗掉你手加的 gate**:chain 裡 setup 不會產生的名字和它們的指令都留著;setup 問過、這次你沒選的才拿掉。
+  - 每個 gate 可以有自己的時限:`gates.timeouts`(分鐘,例 `{ "test": 60 }`),沒寫的用 `timeout_minutes`;基線也照這個。
 - **專案自己的 `features/`、`scripts/`、`contracts/` 算程式碼**:`.dlm-install.json` 從 4.13 起一定記 `seed_files`(dlm 建的檔),
   偵測既有程式時只跳過 dlm 寫的檔與狀態檔。以前整個 `features/**`、`scripts/**` 都被當成 dlm 的,既有專案的步驟定義不算程式、也不進 AS-IS 草稿。4.12 以前的安裝照舊。
 

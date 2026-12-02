@@ -118,8 +118,29 @@ export async function setup(root, { ask, detect, project: projectDetect, log = c
     const def = raw.gates?.commands?.test ?? proj.test.cmd ?? (npmTest ? 'npm test' : '');
     let testCmd = await input('test_cmd', '專案的測試指令(gate 合併前會在臨時樹跑它)', def);
     while (!testCmd) testCmd = await input('test_cmd', '一定要有測試指令(沒有測試就先寫一個會跑的,例 npm test)', '');
+    // v4.13: test folders outside pytest's testpaths, and the project's own lint / type checks. Rerunning setup defaults to what the
+    // chain has now (so Enter keeps it); the first run defaults to all of them.
+    const prevChain = raw.gates?.chain ?? null;
+    const pick = async (id, text, offered) => {
+      if (!offered.length) return [];
+      const short = (x) => x.name.replace(/^test:/, '');
+      const def = (prevChain ? offered.filter((x) => prevChain.includes(x.name)) : offered).map(short).join(',') || 'none';
+      const ans = String(await input(id, text, def)).trim();
+      if (!ans || /^(none|no|n|否|不要|-)$/i.test(ans)) return [];
+      const want = new Set(ans.split(/[\s,]+/).filter(Boolean).map((w) => w.replace(/^test:/, '')));
+      const unknown = [...want].filter((w) => !offered.some((x) => short(x) === w));
+      if (unknown.length) log(`  沒有這些:${unknown.join(', ')}(可以選:${offered.map(short).join(', ')})`);
+      return offered.filter((x) => want.has(short(x)));
+    };
+    if (proj.suites?.length) {
+      log(`  pytest 的 testpaths 沒包含、但有測試的資料夾:${proj.suites.map((x) => `${x.dir}/(${x.tests} 個測試檔)`).join('、')}`);
+      log('  每個資料夾是自己一個 gate、自己一個 pytest 行程(資料夾裡的 conftest.py 不會跟主套件打架)');
+    }
+    const suites = await pick('test_suites', '合併前也跑這些資料夾的測試?(逗號分隔;none = 都不跑)', proj.suites ?? []);
+    if (proj.checks?.length) log(`  專案自己的檢查:${proj.checks.map((c) => `${c.name}(${c.how})`).join('、')}`);
+    const checks = await pick('checks', '合併前也跑這些檢查?(逗號分隔;none = 都不跑;主線上本來就有的錯會記進基線,不擋)', proj.checks ?? []);
     // 'npm test' is the same as running the npm script test, so it still goes through npm run (no separate mapping needed)
-    bfGates = brownfieldGates(proj, testCmd === 'npm test' && npmTest ? null : testCmd);
+    bfGates = brownfieldGates(proj, testCmd === 'npm test' && npmTest ? null : testCmd, { prev: raw.gates ?? null, suites, checks });
   }
 
   // 0b. v4.12: the main branch. A repo on another branch (git's default master, say) with no `main_branch` branch: ask to use the current one,

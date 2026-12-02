@@ -245,7 +245,8 @@ L2 時,ABSTAIN 交給 **Critic**:一個讀規格、檢查結果、diff,但不讀
 ### 7. 既有專案(brownfield)
 
 - **不蓋專案自己的檔。** 專案已經有同名指令(例如自己的 `/decide`)時,dlm 的裝成 `/dlm-decide`;已經有自己的 `STATUS.md`、`DECISIONS.md` 或 `standalone.json` 時,dlm 的產生檔放在 `docs/dlm/`。`init --existing --dry-run` 先列出會怎麼裝。
-- **gate 跑專案自己的測試。** `setup` 偵測 `npm test`、pytest / unittest、`go test`、`cargo test`、`make test`,寫進 `gates.commands`(例 `{"test": "python3 -m unittest"}`)。既有專案不會裝任何技術棧範本。
+- **gate 跑專案自己的測試與檢查。** pytest 的 `testpaths` 沒包含的測試資料夾(例 `features/`)、專案已經設定好的 ruff / mypy / go vet / npm lint,`setup` 都會問要不要也跑;每個測試資料夾是自己的 gate `test:<資料夾>`。重跑 `setup` 不會洗掉你手加的 gate。每個 gate 可以設自己的時限(`gates.timeouts`)。
+- **測試指令。** `setup` 偵測 `npm test`、pytest / unittest、`go test`、`cargo test`、`make test`,寫進 `gates.commands`(例 `{"test": "python3 -m unittest"}`)。既有專案不會裝任何技術棧範本。
 - **有 virtualenv 的 Python 專案。** 專案有 `.venv/`、`venv/` 或 `env/`(裡面有 `bin/python`)時,測試用它跑(`.venv/bin/python -m pytest -q`)。`setup` 把專案改用 python 技術棧,並把那個資料夾設成依賴資料夾:每個副本裡都是 symlink、不複製,worker 改到它就退回。4.12 以前設定的專案有 virtualenv 但還不是依賴資料夾時,`dlm doctor` 會提醒你重跑 `dlm setup`。
 - **本來就紅的測試不算 worker 的。** `dlm onboard`(之後用 `dlm baseline` 重記)在主線上跑一次測試,把失敗的記進 `docs/dlm-baseline.json`。gate 紅了但紅的全在基線裡 → 算通過;多一個新的紅就擋下,並指出是哪一個。
 - **改既有程式前先釘住現況。** 節點的 `owns` 涵蓋主線上已有的檔時,提案自動在最前面加一棒 `characterize`:只准寫測試,而且要在現在的程式上全綠。之後的棒都改不到這些測試,實作棒還要讓它們維持綠。一次最多 10 個檔;刻意要改掉的行為寫進 gherkin。

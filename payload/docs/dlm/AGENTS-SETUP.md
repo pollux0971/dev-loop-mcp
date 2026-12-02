@@ -10,6 +10,8 @@
 |---|---|---|
 | `mode` | 新專案還是既有專案 | `greenfield` / `brownfield`(預設看 `project.mode`,沒寫就看偵測到的程式檔) |
 | `test_cmd` | 既有專案的測試指令(只有 brownfield 問) | 例 `python3 -m pytest -q`、`npm test` |
+| `test_suites` | pytest 的 testpaths 沒包含、但有測試的資料夾,合併前也跑哪些(只有偵測到時問;每個是自己的 gate `test:<資料夾>`) | 逗號分隔的資料夾名,例 `features`;`none` = 都不跑(預設:第一次全部,重跑時照現在的 chain) |
+| `checks` | 專案自己的 lint / 型別檢查(ruff、mypy 要有設定且裝在 virtualenv 裡;go vet;npm 的 lint script),合併前也跑哪些 | 逗號分隔,例 `lint,typecheck`;`none` = 都不跑 |
 | `main_branch` | 這個 repo 沒有 `main_branch`(預設 `main`)分支、目前在別的分支時:主線用目前的分支? | `true` / `false`(`true` = 寫進 `main_branch`) |
 | `platform` | 施工用哪個 AI | `claude` / `custom`(或選項編號 `1` / `2`) |
 | `worker_cmd` | 施工 AI 的啟動指令 | 一行指令;`custom` 一定要給 |

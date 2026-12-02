@@ -179,6 +179,8 @@ operationId `setupProject` · MCP `dlm_setup_project` · `dlm op setup`
 | `answers` | body | object |  |  |
 | `answers.mode` | body | `greenfield` \| `brownfield` |  |  |
 | `answers.test_cmd` | body | string |  | 既有專案的測試指令(例 npm test、python3 -m pytest -q) |
+| `answers.test_suites` | body | string |  | testpaths 以外也要跑的測試資料夾,逗號分隔(例 features);none = 都不跑;沒給 = 偵測到的全部 |
+| `answers.checks` | body | string |  | 也要跑的專案檢查,逗號分隔(例 lint,typecheck);none = 都不跑;沒給 = 偵測到的全部 |
 | `answers.platform` | body | `claude` \| `custom` |  |  |
 | `answers.worker_cmd` | body | string |  | 自訂 worker 指令(platform=custom 時必填) |
 | `answers.verifier` | body | `haiku` \| `none` \| `keep` |  |  |

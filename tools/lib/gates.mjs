@@ -3,7 +3,7 @@
 // v4.5: when an existing project has a test baseline (docs/dlm-baseline.json) and every red test was already red in the baseline, this gate passes (known-red).
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { gateCommand, knownRed, readBaseline } from './brownfield.mjs';
+import { gateCommand, gateTimeoutMs, knownRed, readBaseline } from './brownfield.mjs';
 import { sandboxExec } from './sandbox.mjs';
 import { readJson, tail } from './util.mjs';
 
@@ -35,7 +35,7 @@ export function runGates(cwd, config, { log = () => {}, root = cwd } = {}) {
       output += `\n[${name}] 不是 package.json 裡的 npm script,gates.commands 也沒有\n`;
       continue;
     }
-    const r = sandboxExec(config, 'gates', cmd, { cwd, timeoutMs: config.gates.timeout_minutes * 60 * 1000 });
+    const r = sandboxExec(config, 'gates', cmd, { cwd, timeoutMs: gateTimeoutMs(config, name) });
     const known = r.code !== 0 ? knownRed(baseline, name, r.stdout + r.stderr) : null;
     if (known?.ok) {
       results.push({ name, exit: r.code, ms: r.ms, known_red: known.failing.length });

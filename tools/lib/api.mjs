@@ -196,6 +196,8 @@ export const ROUTES = [
     body: obj({
       answers: obj({
         mode: { type: 'string', enum: ['greenfield', 'brownfield'] }, test_cmd: str('既有專案的測試指令(例 npm test、python3 -m pytest -q)'),
+        test_suites: str('testpaths 以外也要跑的測試資料夾,逗號分隔(例 features);none = 都不跑;沒給 = 偵測到的全部'),
+        checks: str('也要跑的專案檢查,逗號分隔(例 lint,typecheck);none = 都不跑;沒給 = 偵測到的全部'),
         platform: { type: 'string', enum: ['claude', 'custom'] }, worker_cmd: str('自訂 worker 指令(platform=custom 時必填)'),
         verifier: { type: 'string', enum: ['haiku', 'none', 'keep'] }, autonomy: { type: 'string', enum: ['0', '1', '2'] },
         critic: { type: 'boolean' }, budget: { type: 'number', minimum: 0 }, parallel: { type: 'integer', minimum: 1, maximum: 20 },

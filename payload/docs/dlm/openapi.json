@@ -2179,6 +2179,14 @@
                         "type": "string",
                         "description": "既有專案的測試指令(例 npm test、python3 -m pytest -q)"
                       },
+                      "test_suites": {
+                        "type": "string",
+                        "description": "testpaths 以外也要跑的測試資料夾,逗號分隔(例 features);none = 都不跑;沒給 = 偵測到的全部"
+                      },
+                      "checks": {
+                        "type": "string",
+                        "description": "也要跑的專案檢查,逗號分隔(例 lint,typecheck);none = 都不跑;沒給 = 偵測到的全部"
+                      },
                       "platform": {
                         "type": "string",
                         "enum": [
