@@ -43,6 +43,11 @@ paths、worktree-clean 或 sandbox-escape FAIL 時,後面會執行程式的檢�
 - `backend: "cmd"`:任意指令,prompt 從 stdin 進、JSON 從 stdout 出。`dlm setup` 預設用
   `claude -p --model haiku --tools "" --no-session-persistence`(小模型、不給任何工具)。
   (v4.0 的 `backend: "http"`(Ollama 等 OpenAI 相容端點)實跑沒用到,v4.1 拿掉了;要用本機模型時包一支讀 stdin 的小指令接 cmd。)
+- v4.13:OpenAI 相容端點(自架的 vLLM、Ollama…)用 dlm 附的 `node tools/openai-chat.mjs [--profile 名字]` 當 cmd。
+  端點、模型、金鑰寫在這台電腦的 `~/.config/dlm/openai.json`(不進專案,`dlm.config.json` 會 commit):
+  `{"default":"local","profiles":{"local":{"base_url":"https://主機/v1","model":"模型","api_key_file":"/路徑/.env","api_key_var":"變數名","extra_body":{"temperature":0}}}}`
+  (金鑰也可以用 `api_key_env` 指環境變數)。回覆用串流收(會切斷沉默連線的閘道也收得到),收到一半、沒有文字、HTTP 錯誤都 exit 1,算 ABSTAIN。
+  換模型前先用兩種問法各問幾次真的題目,看答案一不一致。
 - `backend: "none"`:只跑 script 檢查;模型題全部 SKIPPED,inbox 會提醒。這時 `scenario-honesty` 的 SKIPPED 在路由上視同
   ABSTAIN(帳本照實記 SKIPPED):有 gherkin 的最後一棒不自動合併,交 Critic 或你。mutation 達標時不升級
   (測試抓得到改壞的實作,「寫死測試值」已經被機器排除)。

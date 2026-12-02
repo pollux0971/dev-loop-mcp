@@ -33,6 +33,9 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   - `scripts/accept.py` 只把 `test_*.py` / `*_test.py` 交給 pytest:`conftest.py` 與共用的步驟模組不再被當成測試檔(以前會被多 import 一次)。
   - 技術棧可以在 `stack.json` 的 `ships` 列出要跟 dlm 一起裝的範本檔(python:`scripts/accept.py`,裝在 `tools/stacks/python/template/`)。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
+- **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
+  端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。
+  實測一個自架的 27B 模型(關掉 thinking、temperature 0):claim-supported 與 scenario-honesty 各一真一假,兩種問法各 3 次,24 次全對、兩種問法一致,每次約 3 秒。
 - **專案自己的 `features/`、`scripts/`、`contracts/` 算程式碼**:`.dlm-install.json` 從 4.13 起一定記 `seed_files`(dlm 建的檔),
   偵測既有程式時只跳過 dlm 寫的檔與狀態檔。以前整個 `features/**`、`scripts/**` 都被當成 dlm 的,既有專案的步驟定義不算程式、也不進 AS-IS 草稿。4.12 以前的安裝照舊。
 
