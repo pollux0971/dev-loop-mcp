@@ -2,6 +2,20 @@
 
 v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.md`(git 歷史)。底下 4.8.0 以前的條目照當時的名字寫(dp、`dp.config.json`、`dp_*` 工具)。
 
+## 4.13.0 — 接手有自己流程的大型既有專案(進行中)
+
+拿一個真的既有專案實跑(Python 遊戲:3800 個檔、8000 多個測試,有自己的 `/decide`、自己的 `standalone.json`、自己的 gherkin 流程),找到的問題照順序修。實跑紀錄在 `docs/dogfood/nightmare-assault.md`。
+
+- **裝得進去,不蓋專案的檔**:
+  - `dlm init --existing --dry-run`:列出會建立的檔、保留的檔、改名裝的指令、產生檔放哪、會擋住的衝突,什麼都不寫。
+  - 專案已經有同名的指令(`.claude/commands/<名字>.md`,內容不同)時,dlm 的版本裝成 `dlm-<名字>.md`(例 `/dlm-decide`),不再整個停下來一個檔都不寫。
+    記在 `.dlm-install.json` 的 `relocated`,`dlm upgrade` 照舊更新改名後的檔。兩個名字都被用了才算衝突。只有指令會改名:dlm 的程式與規則檔撞名還是衝突。
+  - 專案已經有自己的 `STATUS.md`、`DECISIONS.md` 或 `standalone.json` 時,dlm 的三個產生檔一起放 `docs/dlm/`(`dlm.config.json` 新設定 `paths.generated_dir`),
+    根目錄那幾個是專案的檔,不再被 worker 禁寫。以前 dlm 每次存狀態都把專案自己的 `standalone.json` 重新產生成 `{}`。新專案的位置不變。
+  - `dlm doctor` 最後一行用實際裝的收件匣指令(`/inbox` 或 `/dlm-inbox`)。
+- **專案自己的 `features/`、`scripts/`、`contracts/` 算程式碼**:`.dlm-install.json` 從 4.13 起一定記 `seed_files`(dlm 建的檔),
+  偵測既有程式時只跳過 dlm 寫的檔與狀態檔。以前整個 `features/**`、`scripts/**` 都被當成 dlm 的,既有專案的步驟定義不算程式、也不進 AS-IS 草稿。4.12 以前的安裝照舊。
+
 ## 4.12.0 — Python 技術棧;依賴資料夾不再寫死 node_modules;有 virtualenv 的既有 Python 專案
 
 新的 Python 專案(greenfield)和有 virtualenv 的既有 Python 專案(brownfield),現在都能像 node-ts 專案一樣從提案走到合併。

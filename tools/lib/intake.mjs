@@ -11,7 +11,7 @@ import { defaultAcceptFor, loadStack, probe } from './stack.mjs';
 import { capabilityOf, contractMajor, getNode, loadDag, saveDag, validateDag } from './dag.mjs';
 import { commitAll } from './git.mjs';
 import { append, readEvents } from './ledger.mjs';
-import { renderAll, writeRendered } from './render.mjs';
+import { renderAll, renderedPaths, writeRendered } from './render.mjs';
 import { replay } from './state.mjs';
 import { DlmError, atomicWrite, matchAny, readJson, run, sha256, stableJson, writeJson } from './util.mjs';
 
@@ -347,7 +347,7 @@ export function applyProposal(root, id) {
   }
   const ev = readEvents(root);
   writeRendered(root, renderAll(root, next, replay(ev, next), ev));
-  commitAll(root, ['dag.json', 'ledger', 'STATUS.md', 'DECISIONS.md', 'standalone.json', ...touched], `dlm: 批准 ${id},新增 ${fresh.map((n) => n.id).join(', ')}`);
+  commitAll(root, ['dag.json', 'ledger', ...renderedPaths(root), ...touched], `dlm: 批准 ${id},新增 ${fresh.map((n) => n.id).join(', ')}`);
   return { applied: fresh.length, nodes: fresh.map((n) => n.id) };
 }
 

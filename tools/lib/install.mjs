@@ -9,7 +9,7 @@ import { detectProject } from './brownfield.mjs';
 import { loadDag } from './dag.mjs';
 import { LEGACY, finishMigration, lockForMigration, migrateProject, migrationBlocker, migrationPlan } from './legacy.mjs';
 import { readEvents } from './ledger.mjs';
-import { renderAll, writeRendered } from './render.mjs';
+import { RENDERED_NAMES, renderAll, renderedPaths, writeRendered } from './render.mjs';
 import { replay } from './state.mjs';
 import { DlmError, atomicWrite, listFiles, matchAny, readJson, run, runArgv, sha256, writeJson } from './util.mjs';
 
@@ -61,22 +61,49 @@ export function plannedFiles(name, { profile = 'full', stack = DEFAULT_STACK } =
   return out;
 }
 
-function plan(target, files, manifest) {
+/**
+ * v4.13: a slash command dlm installs (.claude/commands/<name>.md) whose name the project already uses for its own command
+ * goes in as dlm-<name>.md instead of stopping the whole install (real run: a Python project had its own /decide). The move is
+ * recorded in .dlm-install.json (relocated) and upgrade keeps it. Only commands move: other managed files are dlm's code and
+ * rules, and a project file with the same path is still a conflict.
+ */
+const RELOCATABLE = /^\.claude\/commands\/([^/]+\.md)$/;
+const relocatedDest = (dest) => dest.replace(RELOCATABLE, '.claude/commands/dlm-$1');
+
+/** Apply the moves an earlier install recorded, so upgrade plans the files where they actually are. */
+function applyRelocations(files, relocated = {}) {
+  return files.map((f) => (relocated[f.dest] ? { ...f, dest: relocated[f.dest], from: f.dest } : f));
+}
+
+function plan(target, files, manifest, { relocate = false } = {}) {
   const actions = [];
   const conflicts = [];
-  for (const f of files) {
-    const p = join(target, f.dest);
+  const decide = (f, dest) => {
+    const p = join(target, dest);
     const newSha = sha256(f.content);
-    if (!existsSync(p)) { actions.push({ ...f, op: 'create', sha: newSha }); continue; }
+    if (!existsSync(p)) return { op: 'create', sha: newSha };
     const cur = sha256(readFileSync(p));
-    if (f.seed) { actions.push({ ...f, op: 'keep', sha: cur }); continue; }
-    if (cur === newSha) { actions.push({ ...f, op: 'same', sha: newSha }); continue; }
-    if (manifest?.files?.[f.dest] === cur) { actions.push({ ...f, op: 'update', sha: newSha }); continue; }
+    if (f.seed) return { op: 'keep', sha: cur };
+    if (cur === newSha) return { op: 'same', sha: newSha };
+    if (manifest?.files?.[dest] === cur) return { op: 'update', sha: newSha };
+    return null;
+  };
+  for (const f of files) {
+    const d = decide(f, f.dest);
+    if (d) { actions.push({ ...f, ...d }); continue; }
+    // a command dlm installed earlier and the user then changed is a conflict, not a reason to install a second copy
+    if (relocate && RELOCATABLE.test(f.dest) && !(f.dest in (manifest?.files ?? {}))) {
+      const dest = relocatedDest(f.dest);
+      const moved = decide(f, dest);
+      if (moved) { actions.push({ ...f, dest, from: f.dest, ...moved }); continue; }
+      conflicts.push(`${f.dest}(你的專案已有同名指令,改裝成 ${dest} 也撞名)`);
+      continue;
+    }
     conflicts.push(`${f.dest}(你改過,或不是 dlm 裝的)`);
   }
   const removals = [];
   if (manifest) {
-    const planned = new Set(files.map((f) => f.dest));
+    const planned = new Set(actions.map((a) => a.dest).concat(files.map((f) => f.dest)));
     for (const [dest, sha] of Object.entries(manifest.files)) {
       if (planned.has(dest) || !existsSync(join(target, dest))) continue;
       if (sha256(readFileSync(join(target, dest))) === sha) removals.push(dest);
@@ -96,11 +123,14 @@ function write(target, actions, removals, profile = 'full', stack = DEFAULT_STAC
   for (const r of removals) unlinkSync(join(target, r));
   const files = {};
   for (const a of actions) if (!a.seed) files[a.dest] = a.sha;
+  const relocated = Object.fromEntries(actions.filter((a) => a.from).map((a) => [a.from, a.dest]).sort());
   const seeds = [...new Set([...prevSeeds, ...actions.filter((a) => a.seed && a.op === 'create').map((a) => a.dest)])]
     .filter((f) => existsSync(join(target, f))).sort();
   writeJson(join(target, MANIFEST), {
     version: readVersion(), ...(profile !== 'full' ? { profile } : {}), ...(profile === 'full' ? { stack } : {}), files,
-    ...(seeds.length ? { seed_files: seeds } : {}),
+    // v4.13: always written (even empty), so detectProject knows this manifest lists every file dlm wrote
+    seed_files: seeds,
+    ...(Object.keys(relocated).length ? { relocated } : {}),
   });
 }
 
@@ -119,7 +149,6 @@ function ensureIgnores(dir, extra = []) {
   return true;
 }
 
-const RENDERED = ['STATUS.md', 'DECISIONS.md', 'standalone.json'];
 
 /**
  * Commit dlm's files: the ones written this time, plus the ones dlm plans that are not yet in git (install manifest, generated files and .gitignore count too).
@@ -131,7 +160,8 @@ export function commitDlmFiles(dir, message, { touched = [], profile = 'full', s
   if (!existsSync(join(dir, '.git'))) return null;
   const g = (args) => runArgv('git', args, { cwd: dir });
   const tracked = new Set(g(['ls-files', '-z']).stdout.split('\0').filter(Boolean));
-  const planned = [...plannedFiles(null, { profile, stack }).map((f) => f.dest), MANIFEST, ...RENDERED, '.gitignore'];
+  const relocated = readJson(join(dir, MANIFEST), {})?.relocated ?? {};
+  const planned = [...applyRelocations(plannedFiles(null, { profile, stack }), relocated).map((f) => f.dest), MANIFEST, ...renderedPaths(dir), '.gitignore'];
   const paths = [...new Set([...touched, ...planned.filter((f) => existsSync(join(dir, f)) && !tracked.has(f))])]
     .filter((f) => existsSync(join(dir, f)) || tracked.has(f));
   if (!paths.length) return null;
@@ -142,7 +172,15 @@ export function commitDlmFiles(dir, message, { touched = [], profile = 'full', s
   return g(['rev-parse', 'HEAD']).stdout.trim();
 }
 
-export function init(target, { name, existing = false, commit = true, stack = DEFAULT_STACK } = {}) {
+/** v4.13: the generated files the project already has (its own STATUS.md, standalone.json ...). With any of them, dlm renders into GENERATED_DIR. */
+export const GENERATED_DIR = 'docs/dlm';
+const ownGeneratedFiles = (dir) => RENDERED_NAMES.filter((n) => existsSync(join(dir, n)));
+
+/**
+ * What `init` would do, without writing anything (v4.13 `dlm init --existing --dry-run`): the files it creates, the project files it
+ * keeps, the commands it installs under another name, where the generated files go, and the conflicts that would stop it.
+ */
+export function initPlan(target, { name, existing = false, stack = DEFAULT_STACK } = {}) {
   const dir = resolve(target);
   const entries = existsSync(dir) ? readdirSync(dir).filter((e) => e !== '.git') : [];
   if (entries.length && !existing) throw new DlmError(`${dir} 不是空目錄。既有專案請加 --existing(只補缺的檔,衝突就一個都不寫)`);
@@ -150,8 +188,22 @@ export function init(target, { name, existing = false, commit = true, stack = DE
   if (existsSync(join(dir, LEGACY.manifest))) throw new DlmError(`${dir} 已經裝過舊版 dp(4.8.0 以前),請用 dlm upgrade(會順便改成 dlm 的檔名)`);
   // Existing project that already has code: do not install the template's TS toolchain (the gate runs the project's own tests instead; see Brownfield in dlm setup)
   const profile = existing && entries.length && detectProject(dir).code_files > 0 ? 'existing' : 'full';
-  const { actions, conflicts } = plan(dir, plannedFiles(name ?? 'my-project', { profile, stack }), null);
-  if (conflicts.length) throw new DlmError(`有 ${conflicts.length} 個同名檔內容不同,一個都沒寫:\n  - ${conflicts.join('\n  - ')}`);
+  const { actions, conflicts } = plan(dir, plannedFiles(name ?? 'my-project', { profile, stack }), null, { relocate: existing });
+  const own = existing ? ownGeneratedFiles(dir) : [];
+  return {
+    dir, profile, actions, conflicts,
+    created: actions.filter((a) => a.op === 'create').map((a) => a.dest),
+    kept: actions.filter((a) => a.op === 'keep').map((a) => a.dest),
+    relocated: actions.filter((a) => a.from).map((a) => ({ from: a.from, to: a.dest })),
+    generated_dir: own.length ? GENERATED_DIR : '',
+    own_generated: own,
+  };
+}
+
+export function init(target, { name, existing = false, commit = true, stack = DEFAULT_STACK } = {}) {
+  const p = initPlan(target, { name, existing, stack });
+  const { dir, profile, actions, conflicts } = p;
+  if (conflicts.length) throw new DlmError(`有 ${conflicts.length} 個同名檔內容不同,一個都沒寫:\n  - ${conflicts.join('\n  - ')}\n先看會發生什麼:dlm init <dir> --existing --dry-run`);
   write(dir, actions, [], profile, stack);
   // v4.11: a new project records its stack (an existing project's is detected, or set by dlm setup)
   let stackIgnores = false;
@@ -166,6 +218,12 @@ export function init(target, { name, existing = false, commit = true, stack = DE
     const lines = stack === 'none' ? [] : (readJson(join(REPO_ROOT, 'stacks', stack, 'stack.json'), {}).gitignore ?? []);
     if (lines.length) stackIgnores = ensureIgnores(dir, lines);
   }
+  // v4.13: the project has its own STATUS.md / DECISIONS.md / standalone.json: dlm's generated files go to docs/dlm, never over them
+  if (p.generated_dir) {
+    const cfgPath = join(dir, 'dlm.config.json');
+    const raw = readJson(cfgPath, {});
+    writeJson(cfgPath, { ...raw, paths: { ...(raw.paths ?? {}), generated_dir: p.generated_dir } });
+  }
   const dag = loadDag(dir);
   const events = readEvents(dir);
   writeRendered(dir, renderAll(dir, dag, replay(events, dag), events));
@@ -179,13 +237,20 @@ export function init(target, { name, existing = false, commit = true, stack = DE
     // v4.7.3: a project already in git used to commit nothing (see commitDlmFiles). Add .dlm/ to .gitignore, otherwise dlm's whole working directory shows up in git status
     const ignores = ensureIgnores(dir) || stackIgnores;
     const created = actions.filter((a) => a.op === 'create').map((a) => a.dest);
-    if (commit) committed = commitDlmFiles(dir, 'dlm init --existing', { touched: [...created, MANIFEST, ...RENDERED, ...(ignores ? ['.gitignore'] : [])], profile, stack });
+    if (commit) {
+      committed = commitDlmFiles(dir, 'dlm init --existing', {
+        touched: [...created, MANIFEST, ...renderedPaths(dir), ...(p.generated_dir ? ['dlm.config.json'] : []), ...(ignores ? ['.gitignore'] : [])], profile, stack,
+      });
+    }
   }
   return {
     profile,
     ...(profile === 'full' ? { stack } : {}),
     created: actions.filter((a) => a.op === 'create').map((a) => a.dest),
     kept: actions.filter((a) => a.op === 'keep').map((a) => a.dest),
+    relocated: p.relocated,
+    generated_dir: p.generated_dir,
+    own_generated: p.own_generated,
     git,
     committed,
   };
@@ -204,13 +269,14 @@ export function upgrade(target, { dryRun = false, commit = true } = {}) {
   const profile = manifest.profile ?? 'full';
   // installs from before 4.11 had only the node-ts template
   const stack = manifest.stack ?? DEFAULT_STACK;
-  let { actions, conflicts, removals } = plan(dir, plannedFiles(null, { profile, stack }), manifest);
+  let { actions, conflicts, removals } = plan(dir, applyRelocations(plannedFiles(null, { profile, stack }), manifest.relocated), manifest, { relocate: true });
   if (conflicts.length) throw new DlmError(`升級衝突 ${conflicts.length} 個,一個檔都沒寫:\n  - ${conflicts.join('\n  - ')}\n把你的改動移到別的檔(或還原),再重跑`);
   const blockerNow = () => migrationBlocker(dir, [...replay(readEvents(dir), loadDag(dir)).dispatches.values()]);
   const summarize = () => ({
     from: manifest.version, to: readVersion(),
     update: actions.filter((a) => a.op === 'update').map((a) => a.dest),
     create: actions.filter((a) => a.op === 'create').map((a) => a.dest),
+    relocated: actions.filter((a) => a.from && a.op === 'create').map((a) => ({ from: a.from, to: a.dest })),
     remove: removals,
   });
   if (dryRun) {
@@ -234,7 +300,7 @@ export function upgrade(target, { dryRun = false, commit = true } = {}) {
     // seed-only files (config, package.json, hooks) are the user's: rename and rewrite them in place, then plan again,
     // so the new layout counts as existing and nothing of theirs is replaced by the template
     const { touched, warnings } = migrateProject(dir);
-    ({ actions, conflicts, removals } = plan(dir, plannedFiles(null, { profile, stack }), manifest));
+    ({ actions, conflicts, removals } = plan(dir, applyRelocations(plannedFiles(null, { profile, stack }), manifest.relocated), manifest, { relocate: true }));
     if (conflicts.length) throw new DlmError(`改名之後出現衝突(不應該發生):\n  - ${conflicts.join('\n  - ')}`);
     return finishUpgrade(dir, { actions, removals, profile, stack, commit, summary: summarize(), legacy: { touched, warnings } });
   } finally {
@@ -262,6 +328,6 @@ function finishUpgrade(dir, { actions, removals, profile, stack, commit, summary
   }
   // Also commit the dlm files that are not yet in git (for projects installed into an existing project before 4.7.3, tools/ etc. were never committed; dlm doctor points here)
   const message = legacy ? `dlm upgrade ${summary.from} → ${summary.to} (rename dp → dlm)` : `dlm upgrade ${summary.from} → ${summary.to}`;
-  summary.commit = commit ? commitDlmFiles(dir, message, { touched: [...summary.update, ...summary.create, ...summary.remove, MANIFEST, ...RENDERED, ...migrated], profile, stack }) : null;
+  summary.commit = commit ? commitDlmFiles(dir, message, { touched: [...summary.update, ...summary.create, ...summary.remove, MANIFEST, ...renderedPaths(dir), ...migrated], profile, stack }) : null;
   return summary;
 }

@@ -18,7 +18,7 @@ import {
 } from './git.mjs';
 import { append, readEvents, verifyChain } from './ledger.mjs';
 import { assemblePrompt, dataFile, readPrinciples, readRolePrompt, withPrinciples } from './prompt.mjs';
-import { renderAll, writeRendered } from './render.mjs';
+import { renderAll, renderedPaths, writeRendered } from './render.mjs';
 import { assertValid, validate } from './schema.mjs';
 import { criticSchema, envelopeSchema, reportSchema } from './schemas.mjs';
 import { computeSnapshot } from './snapshot.mjs';
@@ -33,7 +33,8 @@ import {
 import { hostExecutor, rerunArgv } from './verify/script-checks.mjs';
 import { runArgv } from './util.mjs';
 
-export const STATE_PATHS = ['ledger', 'dag.json', 'STATUS.md', 'DECISIONS.md', 'standalone.json'];
+/** dlm's state files: the ledger, the DAG and the generated files (v4.13: those may live in paths.generated_dir). */
+export const statePaths = (root) => ['ledger', 'dag.json', ...renderedPaths(root)];
 
 /** When halting because the git config was changed, the halt reason starts with this; only when the user resumes does dlm record the current config as the new baseline. */
 export const GIT_CONFIG_HALT = '[git-config]';
@@ -78,7 +79,7 @@ function mirrorAccountEvent(root, ev, d) {
 
 export function commitState(ctx, message) {
   writeRendered(ctx.root, renderAll(ctx.root, ctx.dag, ctx.state, ctx.events));
-  return commitAll(ctx.root, STATE_PATHS.filter((p) => existsSync(join(ctx.root, p))), message);
+  return commitAll(ctx.root, statePaths(ctx.root).filter((p) => existsSync(join(ctx.root, p))), message);
 }
 
 // ---------------------------------------------------------------- sandbox copy (the worker never touches .git)
@@ -654,7 +655,8 @@ function gatesStale(ctx, d) {
   const main = headSha(ctx.root, ctx.config.main_branch);
   if (!d.gates?.main_sha) return true;
   if (d.gates.main_sha === main) return false;
-  const isState = (p) => STATE_PATHS.some((s) => p === s || p.startsWith(`${s}/`));
+  const state = statePaths(ctx.root);
+  const isState = (p) => state.some((s) => p === s || p.startsWith(`${s}/`));
   return changedBetween(ctx.root, d.gates.main_sha, main).some((p) => !isState(p));
 }
 
@@ -1218,7 +1220,7 @@ async function tickLocked(root, log) {
   const config = loadConfig(root);
   const branch = currentBranch(root);
   if (branch !== config.main_branch) return { ok: false, code: 2, reason: `根目錄不在 ${config.main_branch}(目前 ${branch})` };
-  const dirty = dirtyTracked(root, STATE_PATHS);
+  const dirty = dirtyTracked(root, statePaths(root));
   if (dirty.length) return { ok: false, code: 2, reason: `根目錄有未 commit 的變更(不是 dlm 寫的):${dirty.join(', ')}。是你或 Front 改的就先 commit(git add <檔> && git commit),背景迴圈才會繼續` };
   const problems = validateDag(loadDag(root), contractMajor(root));
   if (problems.length) return { ok: false, code: 2, reason: `dag.json 不合法:${problems.join('; ')}` };

@@ -38,5 +38,8 @@ python 專案的 intent / gherkin 寫執行方式時用 `.venv/bin/python script
 - **accept 與 tests**:技術棧沒有預設驗收指令(或既有專案沒有它要的東西,node-ts:`accept` script,python:`scripts/accept.py`)時,節點要自己寫 `accept`(專案的測試指令,只跑這個節點的測試),
   建議也寫 `tests`(這個節點的測試檔 glob)。gherkin 仍是規格,測試棒照每個場景各寫一個測試。
 - 既有專案 `dlm init --existing` 不裝任何技術棧範本(package.json、tsconfig、scripts/*.ts…),gate 跑專案自己的測試。
+- **跟專案自己的流程共存(v4.13)**:先用 `dlm init . --existing --dry-run` 看會寫哪些檔。專案已經有同名的指令(例如自己的 `/decide`)時,
+  dlm 的版本裝成 `.claude/commands/dlm-<名字>.md`(`/dlm-decide`),記在 `.dlm-install.json` 的 `relocated`。專案已經有自己的
+  `STATUS.md`、`DECISIONS.md` 或 `standalone.json` 時,dlm 的產生檔放在 `docs/dlm/`(`dlm.config.json` 的 `paths.generated_dir`),根目錄的檔是專案的,worker 可以照工單改。
 
 匯入別的 repo(import)在 v4.1 拿掉了(實跑沒用到),v4.5 也沒有加回來。

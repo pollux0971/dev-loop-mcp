@@ -204,7 +204,7 @@ export const configSchema = {
     paths: {
       type: 'object',
       additionalProperties: false,
-      properties: { forbidden: strArr, tests: strArr, rules: strArr },
+      properties: { forbidden: strArr, tests: strArr, rules: strArr, generated_dir: { type: 'string', pattern: '^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]*$' } },
     },
     verify: {
       type: 'object',

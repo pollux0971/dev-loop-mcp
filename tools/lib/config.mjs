@@ -3,6 +3,7 @@ import { assertNotLegacy } from './legacy.mjs';
 import { loadStack, probe, stackName } from './stack.mjs';
 import { assertValid } from './schema.mjs';
 import { configSchema } from './schemas.mjs';
+import { RENDERED_NAMES } from './render.mjs';
 import { DlmError, readJson } from './util.mjs';
 
 /**
@@ -189,6 +190,14 @@ export function loadConfig(root) {
   const own = raw.gates?.commands ?? {};
   for (const name of Object.keys(stack.defaults?.gates?.commands ?? {})) {
     if (!(name in own) && !(config.gates.chain ?? []).includes(name)) delete config.gates.commands[name];
+  }
+  // v4.13: the generated files live in paths.generated_dir when it is set; the root names are then the project's own files, not dlm's
+  const genDir = (config.paths.generated_dir ?? '').replace(/^\.?\/+|\/+$/g, '');
+  if (genDir) {
+    config.paths = {
+      ...config.paths,
+      forbidden: [...config.paths.forbidden.filter((f) => !RENDERED_NAMES.includes(f)), ...RENDERED_NAMES.map((n) => `${genDir}/${n}`)],
+    };
   }
   config.project = { ...config.project, stack: stack.name };
   config.stack_add = add;

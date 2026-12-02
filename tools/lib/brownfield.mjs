@@ -5,18 +5,24 @@ import { basename, dirname, extname, join } from 'node:path';
 import { git, headSha, removeWorktree } from './git.mjs';
 import { depDirs } from './config.mjs';
 import { linkDeps, sandboxExec } from './sandbox.mjs';
+import { renderedPaths } from './render.mjs';
 import { atomicWrite, listFiles, matchAny, readJson, tail, writeJson } from './util.mjs';
 
 export const BASELINE = 'docs/dlm-baseline.json';
 export const ASIS = 'docs/AS-IS.md';
 
-// Things dlm installed itself (not counted as "existing code")
+// Things dlm installed itself (not counted as "existing code"). Installs from before 4.12 did not record which seed files dlm created,
+// so for them whole folders a template fills (features/, scripts/, contracts/ ...) are skipped by glob.
 const DLM_PATHS = [
   'tools/**', 'ledger/**', 'prompts/**', '.claude/**', 'docs/dlm/**', 'docs/adr/**', 'docs/integration/**', 'contracts/**',
   'features/**', 'scripts/**', 'dag.json', 'dlm.config.json', 'STATUS.md', 'DECISIONS.md', 'standalone.json', 'AGENTS.md',
   'AUTONOMY.md', 'CLAUDE.md', '.dlm-install.json', '.gitignore', 'package.json', 'package-lock.json', 'tsconfig.json',
   'vitest*.config.*', 'cucumber.js', 'stryker.config.json', 'docs/ROADMAP.md', 'docs/AS-IS.md', BASELINE,
 ];
+// v4.13: when the install manifest lists every file dlm wrote (managed files + the seed files it created), only dlm's state and
+// generated files are skipped by name. The project's own features/steps, scripts/ and contracts/ are its code (real run: a Python
+// project's step definitions under features/steps were missing from the code count and the AS-IS draft).
+const DLM_STATE_PATHS = ['ledger/**', 'dag.json', 'dlm.config.json', '.dlm-install.json', 'docs/dlm/**', 'docs/ROADMAP.md', 'docs/AS-IS.md', BASELINE];
 const SKIP_DIRS = ['.git', 'node_modules', '.dlm', 'dist', 'build', 'target', '.venv', 'venv', '__pycache__', 'coverage', 'reports'];
 const CODE_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.py', '.go', '.rs', '.java', '.kt', '.rb', '.php', '.cs', '.c', '.cc', '.cpp', '.h', '.swift']);
 
@@ -43,7 +49,9 @@ function projectFiles(root) {
   // src/test_layout.py), so a fresh project from a stack template is not counted as existing code
   const manifest = readJson(join(root, '.dlm-install.json'), null);
   const installed = new Set([...Object.keys(manifest?.files ?? {}), ...(manifest?.seed_files ?? [])]);
-  return listFiles(root, { skip: venv ? [...SKIP_DIRS, venv] : SKIP_DIRS }).filter((f) => !matchAny(f, DLM_PATHS) && !installed.has(f));
+  // before the install (no manifest) nothing is dlm's yet; an old manifest without seed_files falls back to the folder globs
+  const owned = !manifest ? DLM_STATE_PATHS : Array.isArray(manifest.seed_files) ? [...DLM_STATE_PATHS, ...renderedPaths(root)] : DLM_PATHS;
+  return listFiles(root, { skip: venv ? [...SKIP_DIRS, venv] : SKIP_DIRS }).filter((f) => !matchAny(f, owned) && !installed.has(f));
 }
 
 function packageJson(root) {

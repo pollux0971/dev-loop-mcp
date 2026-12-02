@@ -25,11 +25,11 @@ import { serveMcp, toolList } from './lib/mcp.mjs';
 import { BASELINE, onboard, recordBaseline } from './lib/brownfield.mjs';
 import { commitAll } from './lib/git.mjs';
 import { confirmE2e, decide, renderInbox, resume, show, unblockByUser } from './lib/inbox.mjs';
-import { REPO_ROOT, init, upgrade } from './lib/install.mjs';
+import { REPO_ROOT, init, initPlan, upgrade } from './lib/install.mjs';
 import { applyProposal, proposeBundle, proposeFeature } from './lib/intake.mjs';
 import { append, readEvents } from './lib/ledger.mjs';
 import { Ctx, tick } from './lib/orchestrator.mjs';
-import { renderAll, writeRendered } from './lib/render.mjs';
+import { renderAll, renderedPaths, writeRendered } from './lib/render.mjs';
 import { computeSnapshot } from './lib/snapshot.mjs';
 import { replay } from './lib/state.mjs';
 import { DlmError, ensureDir, readJson, tryLock, writeJson } from './lib/util.mjs';
@@ -40,7 +40,7 @@ const HELP = `dlm —— dev-loop-mcp v${VERSION}
        或:dlm init <dir> → cd <dir> → dlm setup → dlm doctor → 在 Claude Code 打 /inbox
 
 安裝與設定
-  dlm init <dir> [--name X] [--existing] [--no-commit] [--stack node-ts|python|none]
+  dlm init <dir> [--name X] [--existing] [--no-commit] [--stack node-ts|python|none] [--dry-run]
                                               建新專案(或 --existing 補進既有專案;已經有 git 時會把 dlm 的檔 commit)。
                                               --stack 選技術棧範本(stacks/ 底下的資料夾:node-ts(預設)、python;none = 只裝核心)
   dlm setup [--yes] [--answers file.json]     互動問答:選 AI、Verifier、自治等級,寫好設定並 commit
@@ -232,7 +232,7 @@ async function main() {
 
 // v4: the flags each command recognizes. v3's `dlm run --help` ignored --help as an unknown flag and started the loop in the background (seen in a real run).
 const FLAGS = {
-  init: ['name', 'existing', 'no-commit', 'stack'], setup: ['yes', 'answers'], doctor: ['json'], upgrade: ['dry-run'],
+  init: ['name', 'existing', 'no-commit', 'stack', 'dry-run'], setup: ['yes', 'answers'], doctor: ['json'], upgrade: ['dry-run'],
   tick: [], run: ['interval', 'max-ticks', 'until-idle', 'daemon', 'stop'],
   status: ['json'], dashboard: ['out', 'serve', 'interval'], inbox: ['no-mark'], show: [], decide: ['verbatim', 'as'], confirm: ['verbatim'],
   halt: ['reason', 'keep-workers'], resume: ['verbatim'], unblock: ['verbatim'],
@@ -282,8 +282,25 @@ async function dispatchCommand(cmd, rest) {
       console.log(HELP);
       return 0;
     case 'init': {
-      const r = init(needPos(pos[0], 'dir', 'dlm init <dir> [--name X] [--existing] [--stack X]'), { name: flags.name, existing: !!flags.existing, commit: !flags['no-commit'], ...(typeof flags.stack === 'string' ? { stack: flags.stack } : {}) });
+      const dir = needPos(pos[0], 'dir', 'dlm init <dir> [--name X] [--existing] [--stack X] [--dry-run]');
+      const opts = { name: flags.name, existing: !!flags.existing, ...(typeof flags.stack === 'string' ? { stack: flags.stack } : {}) };
+      if (flags['dry-run']) {
+        const p = initPlan(dir, opts);
+        console.log(`dry-run,什麼都沒寫(${p.profile === 'existing' ? '既有專案:不裝技術棧範本' : '新專案'})`);
+        console.log(`會建立 ${p.created.length} 個檔;保留你既有的 ${p.kept.length} 個${p.kept.length ? `:${p.kept.join(', ')}` : ''}`);
+        for (const r of p.relocated) console.log(`你已有 ${r.from}:dlm 的版本改裝成 ${r.to}(指令名稱 /${r.to.split('/').pop().replace(/\.md$/, '')})`);
+        if (p.generated_dir) console.log(`你已有 ${p.own_generated.join(', ')}:dlm 的產生檔改放 ${p.generated_dir}/,不碰你的`);
+        if (p.conflicts.length) {
+          console.log(`✗ 有 ${p.conflicts.length} 個衝突,真的跑會一個都不寫:\n  - ${p.conflicts.join('\n  - ')}`);
+          return 1;
+        }
+        console.log('沒有衝突。拿掉 --dry-run 就會照這樣裝');
+        return 0;
+      }
+      const r = init(dir, { ...opts, commit: !flags['no-commit'] });
       console.log(`建立 ${r.created.length} 個檔${r.kept.length ? `,保留你既有的 ${r.kept.length} 個` : ''};git ${r.git}${r.committed ? `,已 commit ${r.committed.slice(0, 8)}` : ''}`);
+      for (const x of r.relocated) console.log(`你已有 ${x.from}:dlm 的版本裝成 ${x.to}(指令名稱 /${x.to.split('/').pop().replace(/\.md$/, '')})`);
+      if (r.generated_dir) console.log(`你已有 ${r.own_generated.join(', ')}:dlm 的產生檔放在 ${r.generated_dir}/(dlm.config.json 的 paths.generated_dir),不碰你的`);
       try {
         const p = registerInitialized(pos[0], flags.name);
         if (p.note) console.log(p.note);
@@ -343,6 +360,7 @@ async function dispatchCommand(cmd, rest) {
     case 'upgrade': {
       const r = upgrade(root, { dryRun: !!flags['dry-run'] });
       console.log(`${r.from} → ${r.to}:更新 ${r.update.length}、新增 ${r.create.length}、移除 ${r.remove.length}${flags['dry-run'] ? '(dry-run,沒寫)' : ''}`);
+      for (const x of r.relocated ?? []) console.log(`你已有 ${x.from}:dlm 的版本裝成 ${x.to}`);
       for (const k of ['update', 'create', 'remove']) for (const f of r[k]) console.log(`  ${k} ${f}`);
       // 4.8.0: an old dp project is renamed in the same upgrade
       if (r.migrate) {
@@ -531,7 +549,7 @@ async function dispatchCommand(cmd, rest) {
       const dag = loadDag(root);
       const events = readEvents(root);
       writeRendered(root, renderAll(root, dag, replay(events, dag), events));
-      console.log('已重新產生 STATUS.md、DECISIONS.md、standalone.json');
+      console.log(`已重新產生 ${renderedPaths(root).join('、')}`);
       return 0;
     }
     case 'intake': {

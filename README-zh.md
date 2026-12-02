@@ -155,6 +155,7 @@ node tools/dlm.mjs doctor     # 健康檢查:每一項 ✓ / ⚠ / ✗,有問題
 ### C. 既有專案(brownfield)
 
 ```bash
+node dev-loop-mcp/tools/dlm.mjs init . --existing --dry-run   # 先看會寫哪些檔、哪些撞名(什麼都不寫)
 node dev-loop-mcp/tools/dlm.mjs init . --existing   # 只補 dlm 的檔
 node tools/dlm.mjs setup                                 # 選 Brownfield,確認測試指令
 node tools/dlm.mjs onboard                               # 測試基線 + docs/AS-IS.md 草稿 + ROADMAP v0
@@ -243,6 +244,7 @@ L2 時,ABSTAIN 交給 **Critic**:一個讀規格、檢查結果、diff,但不讀
 
 ### 7. 既有專案(brownfield)
 
+- **不蓋專案自己的檔。** 專案已經有同名指令(例如自己的 `/decide`)時,dlm 的裝成 `/dlm-decide`;已經有自己的 `STATUS.md`、`DECISIONS.md` 或 `standalone.json` 時,dlm 的產生檔放在 `docs/dlm/`。`init --existing --dry-run` 先列出會怎麼裝。
 - **gate 跑專案自己的測試。** `setup` 偵測 `npm test`、pytest / unittest、`go test`、`cargo test`、`make test`,寫進 `gates.commands`(例 `{"test": "python3 -m unittest"}`)。既有專案不會裝任何技術棧範本。
 - **有 virtualenv 的 Python 專案。** 專案有 `.venv/`、`venv/` 或 `env/`(裡面有 `bin/python`)時,測試用它跑(`.venv/bin/python -m pytest -q`)。`setup` 把專案改用 python 技術棧,並把那個資料夾設成依賴資料夾:每個副本裡都是 symlink、不複製,worker 改到它就退回。4.12 以前設定的專案有 virtualenv 但還不是依賴資料夾時,`dlm doctor` 會提醒你重跑 `dlm setup`。
 - **本來就紅的測試不算 worker 的。** `dlm onboard`(之後用 `dlm baseline` 重記)在主線上跑一次測試,把失敗的記進 `docs/dlm-baseline.json`。gate 紅了但紅的全在基線裡 → 算通過;多一個新的紅就擋下,並指出是哪一個。

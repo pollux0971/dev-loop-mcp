@@ -225,7 +225,13 @@ export async function doctor(root) {
   results.push(await checkVerifier(config));
   results.push(...checkGates(root, config));
   results.push(...checkState(root, config));
-  return summarizeDoctor(results);
+  return { ...summarizeDoctor(results), inbox_cmd: inboxCommand(root) };
+}
+
+/** v4.13: /inbox, or /dlm-inbox when the project had its own /inbox and dlm's went in under another name. */
+function inboxCommand(root) {
+  const moved = readJson(join(root, '.dlm-install.json'), {})?.relocated?.['.claude/commands/inbox.md'];
+  return moved ? `/${moved.split('/').pop().replace(/\.md$/, '')}` : '/inbox';
 }
 
 function summarizeDoctor(results) {
@@ -238,7 +244,7 @@ export function renderDoctor(report) {
   const lines = report.results.map((r) => `${icon[r.status]} ${r.name}:${r.detail}${r.fix ? `\n    → ${r.fix}` : ''}`);
   lines.push('');
   lines.push(report.ok
-    ? `可以開始了${report.warns ? `(有 ${report.warns} 個提醒,不擋路)` : ''}。在 Claude Code 打 /inbox,說你想做什麼。`
+    ? `可以開始了${report.warns ? `(有 ${report.warns} 個提醒,不擋路)` : ''}。在 Claude Code 打 ${report.inbox_cmd ?? '/inbox'},說你想做什麼。`
     : `有 ${report.fails} 個問題要先處理。最快的方法:node tools/dlm.mjs setup`);
   return lines.join('\n');
 }
