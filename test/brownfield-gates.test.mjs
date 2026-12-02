@@ -1,7 +1,7 @@
 // v4.13: the merge gate of an existing project runs the project's real checks (real run: a Python game whose pyproject testpaths
 // were ["tests"], so its gherkin steps under features/ never ran in the gate; and re-running setup wiped gates added by hand).
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, test } from 'node:test';
 import { baselineProblems, brownfieldGates, detectProject, failingTests, gateTimeoutMs, projectChecks, pytestTestpaths, recordBaseline } from '../tools/lib/brownfield.mjs';
@@ -11,7 +11,7 @@ import { loadConfig } from '../tools/lib/config.mjs';
 import { init } from '../tools/lib/install.mjs';
 import { setup } from '../tools/lib/setup.mjs';
 import { readJson, run, writeJson } from '../tools/lib/util.mjs';
-import { cleanup, sh, tempDir } from './helpers.mjs';
+import { REPO, cleanup, sh, tempDir } from './helpers.mjs';
 
 after(cleanup);
 
@@ -187,4 +187,68 @@ test('baseline problems: timeout, blind, missing and changed gates show in docto
   assert.equal(inboxData(proj).baseline.length, 3);
   const doc = renderDoctor(await doctor(proj));
   assert.match(doc, /⚠ 測試基線:test:features 的指令換了/);
+});
+
+const BDD = {
+  ...GAME,
+  'features/01-world/phase-1.feature': 'Feature: world\n  Scenario: a night\n    Given a night\n',
+  'features/02-flow/phase-1.feature': 'Feature: flow\n  Scenario: a step\n    Given a step\n',
+  'docs/integration/i1.feature': 'Feature: i1\n  Scenario: whole game\n    Given a game\n',
+  'features/steps/test_world_scenarios.py': 'from pytest_bdd import scenarios\nFEATURE = "../01-world/phase-1.feature"\nscenarios(FEATURE)\n',
+  'features/steps/test_flow_scenarios.py': "from pytest_bdd import scenarios\nscenarios('../02-flow/phase-1.feature')\n",
+  'features/steps/test_i1_scenarios.py': 'from pytest_bdd import scenarios\nscenarios("../../docs/integration/i1.feature")\n',
+};
+
+test('an existing project gets the stack\'s accept.py with dlm (tools/stacks), and nothing else of the template', { skip: !PY3 && 'no python3' }, () => {
+  const proj = project(BDD);
+  sh(proj, 'git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm x');
+  init(proj, { name: 'game', existing: true });
+  assert.ok(existsSync(join(proj, 'tools/stacks/python/template/scripts/accept.py')));
+  for (const f of ['tools/stacks/python/template/pyproject.toml', 'tools/stacks/python/template/src/test_layout.py', 'scripts/accept.py']) {
+    assert.ok(!existsSync(join(proj, f)), `${f} is not installed`);
+  }
+});
+
+test('accept.py runs the step modules that bind a feature through a path relative to the module', { skip: !PY3 && 'no python3' }, () => {
+  const proj = project(BDD);
+  mkdirSync(join(proj, 'scripts'), { recursive: true });
+  writeFileSync(join(proj, 'scripts/accept.py'), readFileSync(join(REPO, 'stacks/python/template/scripts/accept.py')));
+  mkdirSync(join(proj, 'fakepy/pytest'), { recursive: true });
+  writeFileSync(join(proj, 'fakepy/pytest/__init__.py'), '');
+  writeFileSync(join(proj, 'fakepy/pytest/__main__.py'), 'import sys\nprint("RAN", " ".join(a for a in sys.argv[1:] if a.endswith(".py")))\n');
+  const acc = (args) => run(`PYTHONPATH=fakepy python3 scripts/accept.py ${args}`, { cwd: proj });
+  assert.equal(acc('features/01-world/phase-1.feature').stdout.trim(), 'RAN features/steps/test_world_scenarios.py', 'through a FEATURE constant');
+  assert.equal(acc('features/02-flow/phase-1.feature').stdout.trim(), 'RAN features/steps/test_flow_scenarios.py');
+  assert.equal(acc('docs/integration/i1.feature').stdout.trim(), 'RAN features/steps/test_i1_scenarios.py');
+  mkdirSync(join(proj, '.dlm'), { recursive: true });
+  writeJson(join(proj, '.dlm/pending-features.json'), ['features/02-flow/phase-1.feature']);
+  assert.equal(acc('').stdout.trim(), 'RAN features/steps/test_i1_scenarios.py features/steps/test_world_scenarios.py',
+    'a module whose (relative) feature is pending is skipped in the full run');
+  const none = acc('features/03-none/phase-1.feature');
+  assert.equal(none.code, 1);
+});
+
+test('setup on an existing pytest-bdd project offers accept.py; accept replaces the features suite', { skip: !PY3 && 'no python3' }, async () => {
+  const proj = project(BDD);
+  venv(proj);
+  sh(proj, 'git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -qm x');
+  init(proj, { name: 'game', existing: true });
+  assert.equal(detectProject(proj).bdd_steps, 3);
+  const asked = [];
+  await setup(proj, { ask: async (q) => { asked.push(q.id); return ({ platform: '2', worker_cmd: 'true' })[q.id] ?? ''; }, detect: { claude: false }, log: quiet });
+  assert.ok(asked.includes('accept'));
+  assert.ok(!asked.includes('test_suites'), 'features/ is run by accept: no separate suite to offer');
+  assert.equal(readFileSync(join(proj, 'scripts/accept.py'), 'utf8'), readFileSync(join(REPO, 'stacks/python/template/scripts/accept.py'), 'utf8'));
+  assert.equal(sh(proj, 'git ls-files scripts/accept.py'), 'scripts/accept.py', 'setup commits it');
+  assert.ok(readJson(join(proj, '.dlm-install.json')).seed_files.includes('scripts/accept.py'));
+  const cfg = loadConfig(proj);
+  assert.deepEqual(cfg.gates.chain, ['check:dlm', 'test', 'accept']);
+  assert.equal(cfg.gates.commands.accept, '.venv/bin/python scripts/accept.py');
+  assert.ok(cfg.verify.rerun_allow.includes('.venv/bin/python scripts/accept.py'), 'accept is evidence now that the probe passes');
+  assert.equal(detectProject(proj).code_files, 8, 'accept.py is dlm\'s, not the project\'s code');
+  // a rerun keeps accept without asking again
+  asked.length = 0;
+  await setup(proj, { ask: async (q) => { asked.push(q.id); return ({ platform: '2', worker_cmd: 'true' })[q.id] ?? ''; }, detect: { claude: false }, log: quiet });
+  assert.ok(!asked.includes('accept'));
+  assert.deepEqual(loadConfig(proj).gates.chain, ['check:dlm', 'test', 'accept']);
 });

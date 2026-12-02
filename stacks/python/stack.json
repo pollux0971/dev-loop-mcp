@@ -5,6 +5,8 @@
   "detect": [],
   "accept_cmd": ".venv/bin/python scripts/accept.py {gherkin}",
   "accept_probe": { "file": "scripts/accept.py" },
+  "$ships": "這些範本檔也跟著 dlm 裝進 tools/stacks/python/template/:dlm setup 對有 pytest-bdd 步驟的既有專案提議裝 scripts/accept.py",
+  "ships": ["scripts/accept.py"],
   "defaults": {
     "project": { "language": "python" },
     "gates": {

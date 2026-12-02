@@ -113,6 +113,9 @@ export function detectProject(root) {
     scripts: Object.keys(pkg?.scripts ?? {}),
     venv,
     suites: isPytest ? extraPytestSuites(root, files, test.cmd) : [],
+    // v4.13: pytest-bdd step modules under features/steps (they bind .feature files): the stack's accept.py can run them per feature
+    bdd_steps: language === 'python' ? files.filter((f) => f.startsWith('features/steps/') && f.endsWith('.py')
+      && /pytest_bdd/.test(read(f)) && /\.feature["']/.test(read(f))).length : 0,
     checks: projectChecks(root, { language, venv, scripts: Object.keys(pkg?.scripts ?? {}) }),
   };
 }
@@ -197,7 +200,7 @@ export function projectChecks(root, { language, venv, scripts = [] }) {
  * v4.13: plus the extra test suites and checks the user picked (detectProject suites / checks), and whatever the user had added to the
  * chain and commands by hand: re-running setup used to replace both, so a hand-added gate silently stopped running.
  */
-export function brownfieldGates(detect, testCmd, { prev = null, suites = [], checks = [] } = {}) {
+export function brownfieldGates(detect, testCmd, { prev = null, suites = [], checks = [], accept = null } = {}) {
   const scripts = new Set(detect.scripts);
   const chain = ['check:dlm'];
   const commands = {};
@@ -214,7 +217,8 @@ export function brownfieldGates(detect, testCmd, { prev = null, suites = [], che
     chain.push(s.name);
     commands[s.name] = s.cmd;
   }
-  if (scripts.has('accept')) chain.push('accept');
+  // accept = the command for the stack's accept.py (v4.13, setup installed it); otherwise an npm accept script
+  if (accept) { chain.push('accept'); commands.accept = accept; } else if (scripts.has('accept')) chain.push('accept');
   // keep the user's own additions: chain names setup does not produce (placed before accept, which stays last), and their commands.
   // A suite or check setup offered and the user left out this time is dropped, not kept as an "addition".
   const offered = new Set([...(detect.suites ?? []), ...(detect.checks ?? [])].map((x) => x.name));

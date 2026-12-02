@@ -1,7 +1,8 @@
 // `dlm setup`: interactive guide. Asks one question at a time, uses whatever it detects as the default; at the end writes dlm.config.json, installs hooks, commits, and runs doctor.
 // It can also run non-interactively: --yes (all defaults) or --answers file.json ({ questionId: answer }).
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { TEST_PATTERNS, brownfieldGates, detectProject } from './brownfield.mjs';
 import { DEFAULTS, loadConfig } from './config.mjs';
 import { hostHas } from './doctor.mjs';
@@ -9,7 +10,14 @@ import { DLM_CLAUDE_HOOKS } from './hooks.mjs';
 import { assertNotLegacy } from './legacy.mjs';
 import { git } from './git.mjs';
 import { existingProjectOff, loadStack, probe } from './stack.mjs';
+import { recordSeedFile } from './install.mjs';
 import { DlmError, atomicWrite, readJson, run, stableJson, tail, writeJson } from './util.mjs';
+
+/** A template file a stack ships with dlm (stack.json ships): the project's installed copy, else this dlm checkout's. */
+function shippedTemplate(root, stack, file) {
+  const installed = join(root, 'tools', 'stacks', stack, 'template', file);
+  return existsSync(installed) ? installed : join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'stacks', stack, 'template', file);
+}
 
 /**
  * Default worker / critic command (Claude Code). Tools that are not allowed are simply denied in headless mode, so Bash is allowed explicitly;
@@ -132,6 +140,27 @@ export async function setup(root, { ask, detect, project: projectDetect, log = c
       if (unknown.length) log(`  沒有這些:${unknown.join(', ')}(可以選:${offered.map(short).join(', ')})`);
       return offered.filter((x) => want.has(short(x)));
     };
+    // v4.13: an existing Python project with pytest-bdd step modules can use the stack's accept.py: the merge gate and each node's
+    // acceptance then run the step modules bound to a feature (also through paths relative to the module, as pytest-bdd resolves them)
+    let accept = null;
+    const py3 = (testCmd.match(/^(\S+) -m pytest\b/) ?? [])[1];
+    if (proj.language === 'python' && py3 && proj.bdd_steps > 0) {
+      const have = existsSync(join(root, 'scripts', 'accept.py'));
+      if (have || await yesno('accept', `features/steps 有 ${proj.bdd_steps} 個 pytest-bdd 步驟模組。裝 dlm 的 scripts/accept.py,讓合併 gate 與每個節點的驗收照 feature 跑它們?`, true)) {
+        if (!have) {
+          atomicWrite(join(root, 'scripts', 'accept.py'), readFileSync(shippedTemplate(root, 'python', 'scripts/accept.py')));
+          written.push('scripts/accept.py');
+          recordSeedFile(root, 'scripts/accept.py');
+        }
+        accept = `${py3} scripts/accept.py`;
+      }
+    }
+    if (accept) {
+      // accept.py already runs every step module under features/steps: a features/ suite would run the same tests twice
+      const dup = (proj.suites ?? []).filter((x) => x.dir === 'features');
+      if (dup.length) log('  features/ 的步驟模組由 accept 跑,不另外開 test:features');
+      proj.suites = (proj.suites ?? []).filter((x) => x.dir !== 'features');
+    }
     if (proj.suites?.length) {
       log(`  pytest 的 testpaths 沒包含、但有測試的資料夾:${proj.suites.map((x) => `${x.dir}/(${x.tests} 個測試檔)`).join('、')}`);
       log('  每個資料夾是自己一個 gate、自己一個 pytest 行程(資料夾裡的 conftest.py 不會跟主套件打架)');
@@ -140,7 +169,7 @@ export async function setup(root, { ask, detect, project: projectDetect, log = c
     if (proj.checks?.length) log(`  專案自己的檢查:${proj.checks.map((c) => `${c.name}(${c.how})`).join('、')}`);
     const checks = await pick('checks', '合併前也跑這些檢查?(逗號分隔;none = 都不跑;主線上本來就有的錯會記進基線,不擋)', proj.checks ?? []);
     // 'npm test' is the same as running the npm script test, so it still goes through npm run (no separate mapping needed)
-    bfGates = brownfieldGates(proj, testCmd === 'npm test' && npmTest ? null : testCmd, { prev: raw.gates ?? null, suites, checks });
+    bfGates = brownfieldGates(proj, testCmd === 'npm test' && npmTest ? null : testCmd, { prev: raw.gates ?? null, suites, checks, accept });
   }
 
   // 0b. v4.12: the main branch. A repo on another branch (git's default master, say) with no `main_branch` branch: ask to use the current one,

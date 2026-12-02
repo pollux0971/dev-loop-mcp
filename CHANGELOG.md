@@ -26,6 +26,13 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   - 基線出問題時,收件匣多一項 `BASELINE`(`dlm_get_inbox` 的 `baseline`),`dlm doctor` 也列出來,每項附修法:
     看不出是哪些測試(blind)、在主線上就跑超過時限(timeout)、基線之後才加的 gate(missing)、指令換了(changed)。以前只寫在 `docs/dlm-baseline.json` 的 note 裡,要等到合併被擋才發現。
   - 跑超過時限的 gate:基線不從被停掉的輸出讀名字;合併 gate 的輸出寫明是時限到了,不是測試紅。
+- **有 pytest-bdd 的既有 Python 專案可以用 dlm 的驗收**:
+  - `dlm setup` 看到 `features/steps` 有 pytest-bdd 步驟模組時,問要不要裝 `scripts/accept.py`(題目 id `accept`,預設要)。裝了之後合併 gate 多一棒 `accept`,
+    每個節點的驗收也照 feature 跑對應的步驟模組;`features/` 就不另外開 `test:features`(同一批測試不跑兩次)。
+  - `scripts/accept.py` 認得用模組自己的相對路徑綁 feature 的寫法(`scenarios("../01-world/phase-1.feature")`,pytest-bdd 沒設 `bdd_features_base_dir` 時就是這樣找)。
+  - `scripts/accept.py` 只把 `test_*.py` / `*_test.py` 交給 pytest:`conftest.py` 與共用的步驟模組不再被當成測試檔(以前會被多 import 一次)。
+  - 技術棧可以在 `stack.json` 的 `ships` 列出要跟 dlm 一起裝的範本檔(python:`scripts/accept.py`,裝在 `tools/stacks/python/template/`)。
+- **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **專案自己的 `features/`、`scripts/`、`contracts/` 算程式碼**:`.dlm-install.json` 從 4.13 起一定記 `seed_files`(dlm 建的檔),
   偵測既有程式時只跳過 dlm 寫的檔與狀態檔。以前整個 `features/**`、`scripts/**` 都被當成 dlm 的,既有專案的步驟定義不算程式、也不進 AS-IS 草稿。4.12 以前的安裝照舊。
 

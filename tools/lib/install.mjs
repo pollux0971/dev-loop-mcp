@@ -28,6 +28,17 @@ function readVersion() {
  */
 export const DEFAULT_STACK = 'node-ts';
 
+/**
+ * v4.13: mark a file dlm created after the install (dlm setup writing a stack's shipped file) as dlm's in .dlm-install.json seed_files:
+ * it is the project's from then on (upgrade does not touch it) but is not counted as existing code.
+ */
+export function recordSeedFile(target, file) {
+  const p = join(resolve(target), MANIFEST);
+  const m = readJson(p, null);
+  if (!m) return;
+  writeJson(p, { ...m, seed_files: [...new Set([...(m.seed_files ?? []), file])].sort() });
+}
+
 /** Returns [{ dest, content(Buffer), seed }]. With profile = 'existing' it does not include the stack template. */
 export function plannedFiles(name, { profile = 'full', stack = DEFAULT_STACK } = {}) {
   const payload = join(REPO_ROOT, 'payload');
@@ -50,7 +61,10 @@ export function plannedFiles(name, { profile = 'full', stack = DEFAULT_STACK } =
     for (const f of listFiles(tpl)) add(tpl, f, f);
   }
   for (const f of listFiles(stacks)) {
-    if (/^[^/]+\/template\//.test(f)) continue;
+    // v4.13: a stack can ship some template files with dlm itself (stack.json ships), for dlm setup to offer to an existing project
+    // (python: scripts/accept.py for a project with pytest-bdd steps). The rest of the template is only for new projects.
+    const t = f.match(/^([^/]+)\/template\/(.+)$/);
+    if (t && !(readJson(join(stacks, t[1], 'stack.json'), {}).ships ?? []).includes(t[2])) continue;
     out.push({ dest: `tools/stacks/${f}`, content: readFileSync(join(stacks, f)), seed: false });
   }
   for (const f of listFiles(join(REPO_ROOT, 'tools'))) {

@@ -89,7 +89,7 @@ describe('dlm setup: answers format and Ctrl+D', () => {
     assert.equal(r.code, 1);
     assert.match(r.stderr, /--answers a\.json/);
     assert.match(r.stderr, /"mode": "greenfield"/);
-    assert.match(r.stderr, /題目 id:mode test_cmd test_suites checks main_branch platform/);
+    assert.match(r.stderr, /題目 id:mode test_cmd accept test_suites checks main_branch platform/);
   });
 
   const hasScript = run('script -qec true /dev/null').code === 0;

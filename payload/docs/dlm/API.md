@@ -179,6 +179,7 @@ operationId `setupProject` · MCP `dlm_setup_project` · `dlm op setup`
 | `answers` | body | object |  |  |
 | `answers.mode` | body | `greenfield` \| `brownfield` |  |  |
 | `answers.test_cmd` | body | string |  | 既有專案的測試指令(例 npm test、python3 -m pytest -q) |
+| `answers.accept` | body | boolean |  | 既有 Python 專案有 pytest-bdd 步驟時裝 scripts/accept.py(預設 true) |
 | `answers.test_suites` | body | string |  | testpaths 以外也要跑的測試資料夾,逗號分隔(例 features);none = 都不跑;沒給 = 偵測到的全部 |
 | `answers.checks` | body | string |  | 也要跑的專案檢查,逗號分隔(例 lint,typecheck);none = 都不跑;沒給 = 偵測到的全部 |
 | `answers.platform` | body | `claude` \| `custom` |  |  |
