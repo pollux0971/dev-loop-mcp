@@ -52,6 +52,9 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   - `dlm upgrade` 拿著 tick.lock 重畫產生檔,跟帳本、`dag.json` 一起 commit。有一輪 tick 正在跑時,產生檔與帳本都留給那一輪自己 commit,升級結果的 `note` 會說。
   - 背景迴圈每一輪之間看 `.dlm-install.json` 有沒有變:升級過就用新的程式重新啟動自己(`dlm run --daemon` 啟動的),前景的 `dlm run` 則結束並說要重跑。
     以前背景迴圈會一直跑啟動時的舊程式,升級的修正要等有人手動重開才生效。
+- **整合點找到的缺口,建議不再是死路**(實跑:I1 的 worker 發現 headless 世界走不到 v1 的結局,提了一個前置子節點,要改 I1 範圍以外的檔(整合點只擁有自己的腳本);
+  dlm 建議「不加,請 worker 在原範圍內完成」,但 worker 剛說過原範圍做不到):範圍外的 `prereq` 子節點現在建議 yes,理由寫「父節點沒有它做不完,批准前看一下 owns」;
+  範圍外的 `followup` 子節點照舊建議 no。範圍外的子節點在任何自治等級都還是要你批准。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
   端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。

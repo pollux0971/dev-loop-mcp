@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { spawnRecommendation } from '../tools/lib/autonomy.mjs';
 import { loadDag, getNode } from '../tools/lib/dag.mjs';
 import { decide } from '../tools/lib/inbox.mjs';
 import { append, readEvents } from '../tools/lib/ledger.mjs';
@@ -80,6 +81,18 @@ test('側向延伸 L1:同樣的提案要問使用者', async () => {
   const s = await tickUntil(proj, (st) => openRequests(st).some((r) => r.ref === 'spawn:calc/v1.1'));
   assert.equal(s.nodes.get('calc/v1').status, 'blocked');
   assert.ok(!getNode(loadDag(proj), 'calc/v1.1'), '沒批准前不進 DAG');
+});
+
+test('a prereq child outside the parent scope still asks the user, and recommends yes (no would be a dead end)', async () => {
+  const proj = makeProject({ mode: 'spawn-out', level: 2 });
+  addNode(proj, CALC, CALC_GHERKIN);
+  const s = await tickUntil(proj, (st) => openRequests(st).some((r) => r.ref === 'spawn:calc/v1.1'));
+  const req = openRequests(s).find((r) => r.ref === 'spawn:calc/v1.1');
+  assert.equal(req.recommendation, 'yes');
+  assert.match(req.reason, /prereq/);
+  assert.ok(!getNode(loadDag(proj), 'calc/v1.1'), 'outside the scope: never added without the user, even at L2');
+  assert.deepEqual(spawnRecommendation({ contained: false, relation: 'followup' }).recommendation, 'no');
+  assert.deepEqual(spawnRecommendation({ contained: true, relation: 'followup' }).recommendation, 'yes');
 });
 
 test('冪等:worker 還在跑時連續 tick 不會重派', async () => {

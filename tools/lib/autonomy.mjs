@@ -17,6 +17,19 @@ export function acceptRoute({ level, summary, tier, criticAvailable, kind, hasAc
   return 'user';
 }
 
+// v4.13 real run: the integration node's worker found that v1's endings could not be reached in the headless world and
+// proposed a prereq outside its own scope (an integration node owns only its scripts). dlm recommended "no, finish in
+// the original scope", which the worker had just said is impossible, so following the recommendation was a dead end.
+// A prereq is what the parent cannot finish without: recommend yes and say the user should look at owns.
+// A followup child outside the parent's scope is extra work that grows the plan: still recommend no.
+export function spawnRecommendation({ contained, relation }) {
+  if (contained) return { recommendation: 'yes', reason: '範圍在父節點之內' };
+  if (relation === 'prereq') {
+    return { recommendation: 'yes', reason: '父節點沒有它做不完(prereq);子節點要寫父節點範圍以外的路徑,批准前看一下 owns 合不合理' };
+  }
+  return { recommendation: 'no', reason: '子節點要寫父節點範圍以外的路徑,而且不是父節點的前置條件' };
+}
+
 export function spawnRoute({ level, contained }) {
   if (level >= 2 && contained) return 'auto';
   return 'user';

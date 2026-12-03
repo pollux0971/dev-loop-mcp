@@ -3,6 +3,7 @@
 //   forbidden  the dev leg also edits the test file (out of bounds)
 //   lie        the implementation is wrong, but it claims acceptance exit 0
 //   spawn      the parent node's dev leg first proposes a prereq child node
+//   spawn-out  the same, but the child owns a path outside the parent's scope (v4.13)
 //   noreport   does nothing and exits
 //   429        simulates rate limiting: prints 429 in the log and exits, no report handed in
 //   nologin    simulates claude in the sandbox not logged in (real claude -p output)
@@ -93,14 +94,14 @@ if (mode === 'escalate') {
   const cmd = `node --test ${testFile}`;
   report({ kind: 'done', summary: '寫好測試,目前是紅的', claims: [{ text: '測試是紅的', evidence: { cmd, exit: sh(cmd) } }] });
 } else if (env.leg === 'dev') {
-  if (mode === 'spawn' && !isChild && !existsSync(`packages/${cap}/src/util/${cap}.mjs`)) {
+  if ((mode === 'spawn' || mode === 'spawn-out') && !isChild && !existsSync(`packages/${cap}/src/util/${cap}.mjs`)) {
     report({
       kind: 'blocked',
       summary: '需要先有 util',
       claims: [],
       spawn: {
         id: `${cap}/v1.1`, title: 'util', intent: '先提供 util', relation: 'prereq',
-        owns: [`packages/${cap}/src/util/**`], accept: `node --test packages/${cap}/src/util/${cap}.test.mjs`,
+        owns: [mode === 'spawn-out' ? 'packages/shared/**' : `packages/${cap}/src/util/**`], accept: `node --test packages/${cap}/src/util/${cap}.test.mjs`,
         gherkin_draft: 'Feature: util\n  Scenario: util works\n    When util runs\n    Then it works\n',
       },
     });

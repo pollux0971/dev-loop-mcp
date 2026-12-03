@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, unlinkSync
 import { dirname, join, resolve } from 'node:path';
 import { globalUsage, isAccountLimit, limitedUntil, logAccountEvent, pickAccount } from './accounts.mjs';
 import { callAgent, criticConfigured, launchWorker, parseCost, workerConfigured } from './agents.mjs';
-import { acceptRoute, escalationRoute, spawnRoute } from './autonomy.mjs';
+import { acceptRoute, escalationRoute, spawnRecommendation, spawnRoute } from './autonomy.mjs';
 import { buildConfigPaths, depDirs, loadConfig } from './config.mjs';
 import { loadStack, stackRules } from './stack.mjs';
 import { capabilityOf, contractMajor, getNode, loadDag, saveDag, scopeContained, validateDag, withSpawn } from './dag.mjs';
@@ -423,8 +423,7 @@ async function routeBlocked(ctx, d, report) {
         untrusted_text: `title: ${spawn.title}\nintent: ${spawn.intent}\nowns: ${spawn.owns.join(', ')}`,
         untrusted_source: `worker:${d.dispatch_id}`,
         options: [{ key: 'yes', label: '批准,加進 DAG' }, { key: 'no', label: '不加,請 worker 在原範圍內完成' }],
-        recommendation: contained ? 'yes' : 'no',
-        reason: contained ? '範圍在父節點之內' : '子節點要寫父節點範圍以外的路徑',
+        ...spawnRecommendation({ contained, relation: spawn.relation }),
         blocks: [node.id],
         from: 'orchestrator',
         detail_path: d.report_path,
