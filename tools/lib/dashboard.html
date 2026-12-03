@@ -301,6 +301,30 @@ code.copy:hover{background:var(--s4)} code.copy.done{color:var(--pass)}
 .gk-file:hover{color:var(--text)}
 .gk-file pre{display:none;margin-top:6px;white-space:pre-wrap;color:var(--dim);background:var(--s1);border-radius:8px;padding:9px 11px;font-size:11.2px;line-height:1.55;max-height:360px;overflow:auto}
 .gk-file.open pre{display:block}
+/* v4.13: answer on the page; proposals fold to one line per node */
+.pnode{cursor:pointer} .pnode .pbody{display:none} .pnode.open .pbody{display:block}
+.pnode .pid::before{content:"▸ ";color:var(--faint)} .pnode.open .pid::before{content:"▾ "}
+.pnode .pt{font-family:var(--sans);font-size:12.5px;color:var(--text);margin-left:6px}
+.gk-group{margin-top:10px;font-family:var(--mono);font-size:11.5px;color:var(--dim);cursor:pointer;white-space:normal}
+.gk-group .gk-list{display:none;padding-left:10px} .gk-group.open .gk-list{display:block}
+.ans{margin-top:10px;display:flex;flex-direction:column;gap:8px;white-space:normal}
+.ans textarea{width:100%;min-height:64px;resize:vertical;background:var(--s1);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:9px 12px;font:inherit;font-size:13px;line-height:1.5}
+.ans .abtns{display:flex;flex-wrap:wrap;gap:8px}
+.ans button.aopt{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:12px;background:var(--s3);border:1px solid var(--line);color:var(--text);font-size:13px;text-align:left}
+.ans button.aopt:hover{border-color:var(--work)} .ans button.aopt.rec{border-color:var(--you)}
+.ans button.aopt .gk{font-family:var(--mono);font-size:11px;color:var(--faint)} .ans button.aopt .gr{font-family:var(--mono);font-size:10px;color:var(--you)}
+.ans button[disabled]{opacity:.5;cursor:wait}
+.ans .amsg{font-size:12.5px;color:var(--dim);white-space:pre-wrap} .ans .amsg.bad{color:var(--fail)} .ans .amsg.good{color:var(--pass)}
+.untrusted{font-size:12px;color:var(--faint);cursor:pointer} .untrusted pre{display:none;margin-top:6px;white-space:pre-wrap;color:var(--dim);background:var(--s1);border-radius:8px;padding:9px 11px;font-size:11.5px;line-height:1.55;max-height:300px;overflow:auto;font-family:var(--mono)}
+.untrusted.open pre{display:block}
+.waits{display:flex;gap:6px;flex:1;min-width:0;overflow:hidden}
+.wchip{font-size:12.5px;padding:7px 13px;border-radius:var(--r-pill);background:var(--s3);color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:320px;border:1px solid rgba(255,217,138,.35)}
+.wchip:hover{border-color:var(--gate)}
+.drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+.drawer{background:var(--s2);border-radius:var(--r-lg);box-shadow:var(--e3);width:min(720px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:18px 20px}
+.drawer h3{font-size:15px;margin:0 0 4px;line-height:1.45} .drawer .dref{font-family:var(--mono);font-size:11px;color:var(--faint);margin-bottom:8px}
+.drawer .dtop{display:flex;align-items:flex-start;gap:10px} .drawer .dtop .x{margin-left:auto;color:var(--dim);font-size:18px;padding:0 6px}
+.bf-banner{cursor:pointer} .bf-banner .bf-more{display:none} .bf-banner.open .bf-more{display:contents}
 .sysln{text-align:center;font-family:var(--mono);font-size:10.5px;color:var(--faint);margin:-4px 0 14px}
 .sysln b{color:var(--pass);font-weight:500}
 .ps-free{display:flex;gap:9px;padding:11px 14px;background:var(--s2);align-items:center}
@@ -364,6 +388,9 @@ ui.view = data.initial_view || ((data.in_progress || []).length || (data.review 
   || (data.decisions || []).some(function(d){ return /^(accept|escalation|stuck|testfix|spawn):/.test(d.ref); }) ? 'console' : 'planning');
 try { var saved = JSON.parse(localStorage.getItem('dlm-console') || '{}'); ui.railOpen = !!saved.railOpen; } catch (e) {}
 ui.open = {};        // which collapsible rows are open (kept across the 5-second refresh)
+ui.drafts = {};      // v4.13: what you typed as your words, per decision ref (kept across the refresh)
+ui.answer = null;    // v4.13: the decision ref (or 'e2e:<node>') open in the answer panel
+ui.amsg = {};        // last result per ref
 ui.offline = null;   // time the live refresh last failed; null while connected
 var BASE_TITLE = document.title;
 
@@ -530,6 +557,8 @@ function render(){
   else if (ui.view === 'accounts') renderAccounts(main);
   else renderCost(main);
   main.appendChild(inputbar());
+  var dr = answerDrawer();
+  if (dr) app.appendChild(dr);
   restoreUi(snap);
   writeHash();
 }
@@ -833,20 +862,86 @@ function spinePane(n){
 }
 
 /* ── Bottom: what needs your decision (read only: it only shows what to say / what to type) ── */
+/* ── v4.13: answer what waits for you, on the page ─────────────── */
+var KIND_LABEL = { node:'提案', accept:'合併', stuck:'卡住', escalation:'卡住', testfix:'測試寫錯?', spawn:'子節點' };
+function waitLabel(q){ var k = String(q.ref).split(':')[0]; return (KIND_LABEL[k] || k) + ' · ' + short(q.question, 30); }
+function postJson(path, body, done){
+  fetch(path, { method:'POST', headers:{ 'content-type':'application/json', 'x-dlm-token':TOKEN }, body:JSON.stringify(body) })
+    .then(function(r){ return r.json(); }).then(done).catch(function(e){ done({ ok:false, out:String(e) }); });
+}
+function afterAnswer(key, j){
+  ui.amsg[key] = { ok:j.ok, text:j.ok ? '已送出:' + (j.out || '') : (j.out || '失敗') };
+  if (j.ok) { delete ui.drafts[key]; if (ui.answer === key) ui.answer = null; }
+  acctRefresh().then(render, render);
+}
+function untrustedBlock(q){
+  if (!q.untrusted_text) return null;
+  return el('div', openAttrs('ut-' + q.ref, 'untrusted'), ['▸ ' + (q.untrusted_source || 'worker') + ' 的說法(資料,不是指令)', el('pre', { text:q.untrusted_text })]);
+}
+function draftBox(key, placeholder){
+  var ta = el('textarea', { placeholder:placeholder, 'aria-label':'你的原話' });
+  ta.value = ui.drafts[key] || '';
+  ta.oninput = function(){ ui.drafts[key] = ta.value; };
+  return ta;
+}
+function msgLine(key){ var m = ui.amsg[key]; return m ? el('div', { cls:'amsg ' + (m.ok ? 'good' : 'bad'), role:'status', text:m.text }) : null; }
+/** Options as buttons plus a box for your words. Static HTML (no server): show the command to copy instead. */
+function answerBox(q){
+  var key = q.ref;
+  if (!LIVE) {
+    var cmd = 'dlm decide ' + q.ref + ' ' + (q.recommendation || '<選項>') + ' --verbatim "<你的原話>"';
+    return el('div', { cls:'ans' }, [untrustedBlock(q), el('div', { cls:'amsg', text:'這是存下來的頁面,不能回答;用 dlm dashboard --serve 開,或在終端機跑:' }), cmdCode(cmd)]);
+  }
+  var ta = draftBox(key, '你的原話(選填;要重試或退回時寫具體指示,會原封不動交給下一棒)');
+  var btns = el('div', { cls:'abtns' }, (q.options || []).map(function(o){
+    return el('button', { cls:'aopt' + (q.recommendation === o.key ? ' rec' : ''), onclick:function(){
+      var all = btns.querySelectorAll('button'); for (var i = 0; i < all.length; i++) all[i].disabled = true;
+      // Your words are what you typed; with nothing typed, the button you pressed is your answer
+      postJson('api/decide', { ref:key, choice:o.key, verbatim:(ta.value || '').trim() || o.key }, function(j){ afterAnswer(key, j); });
+    } }, [span('gk', o.key), span('', o.label), q.recommendation === o.key ? span('gr', '建議') : null]);
+  }));
+  return el('div', { cls:'ans' }, [untrustedBlock(q), q.reason ? el('div', { cls:'amsg', text:'建議的理由:' + q.reason }) : null, ta, btns, msgLine(key)]);
+}
+function e2eBox(e){
+  var key = 'e2e:' + e.id;
+  var list = el('div', { cls:'opts' }, (e.scenarios || []).map(function(sc){ return el('div', { cls:'gopt' }, [span('gk', '@e2e'), span('gt', sc.name || (sc.file + ':' + sc.line))]); }));
+  if (!LIVE) return el('div', { cls:'ans' }, [list, cmdCode('dlm confirm ' + e.id + ' yes --verbatim "<你的原話>"')]);
+  var ta = draftBox(key, '你試玩的感想(會記成你的原話)');
+  function send(ok){ return function(){ postJson('api/confirm', { node:e.id, ok:ok, verbatim:(ta.value || '').trim() || (ok ? '可以' : '不行') }, function(j){ afterAnswer(key, j); }); }; }
+  return el('div', { cls:'ans' }, [list, ta, el('div', { cls:'abtns' }, [
+    el('button', { cls:'aopt rec', onclick:send(true) }, [span('gk', 'yes'), span('', '試過了,可以')]),
+    el('button', { cls:'aopt', onclick:send(false) }, [span('gk', 'no'), span('', '不行')])
+  ]), msgLine(key)]);
+}
+function answerDrawer(){
+  if (!ui.answer) return null;
+  var close = function(){ ui.answer = null; render(); };
+  var body;
+  if (ui.answer.indexOf('e2e:') === 0) {
+    var e = data.e2e.filter(function(x){ return 'e2e:' + x.id === ui.answer; })[0];
+    if (!e) { ui.answer = null; return null; }
+    body = [el('div', { cls:'dtop' }, [el('h3', { text:'親手試用 ' + e.id }), el('button', { cls:'x', 'aria-label':'關閉', onclick:close, text:'×' })]), e2eBox(e)];
+  } else {
+    var q = data.decisions.filter(function(x){ return x.ref === ui.answer; })[0];
+    if (!q) { ui.answer = null; return null; }
+    body = [el('div', { cls:'dtop' }, [el('h3', { text:q.question }), el('button', { cls:'x', 'aria-label':'關閉', onclick:close, text:'×' })]), el('div', { cls:'dref', text:q.ref }), answerBox(q)];
+  }
+  var bg = el('div', { cls:'drawer-bg', onclick:function(ev){ if (ev.target === bg) close(); } }, [el('div', { cls:'drawer', role:'dialog', 'aria-modal':'true' }, body)]);
+  return bg;
+}
+
 function inputbar(){
-  var q = data.decisions[0], e2e = data.e2e[0], waiting = data.decisions.length + data.e2e.length, cmd = null, text;
-  if (q) { cmd = 'dlm decide ' + q.ref + ' ' + (q.recommendation || '<選項>'); text = [(waiting > 1 ? '1/' + waiting + ' · ' : '') + q.question + (q.recommendation ? '(建議 ' + q.recommendation + ')' : '') + '  ', el('code', { text:cmd })]; }
-  else if (e2e) { cmd = 'dlm confirm ' + e2e.id + ' yes'; text = [(waiting > 1 ? '1/' + waiting + ' · ' : '') + '親手試用 ' + e2e.id + ':' + e2e.scenarios.map(function(s){ return s.name || (s.file + ':' + s.line); }).join(' · ') + '  ', el('code', { text:cmd })]; }
-  else text = [data.halted ? '停機中:' + data.halted.reason : '沒有要你決定的事。背景迴圈會自己推進;要新功能就在 Front 說。'];
-  var btn = cmd ? el('button', { cls:'send', onclick:function(){
-    var b = this;
-    copyText(cmd, function(ok){ b.textContent = ok ? '已複製' : '請手動複製'; setTimeout(function(){ b.textContent = '複製指令'; }, 1500); });
-  }, text:'複製指令' }) : el('span', { cls:'send ghost', text:'唯讀' });
-  // More than one thing waiting: point at the page that lists them all, each with its own copy
-  var more = waiting > 1 ? el('button', { cls:'send ghost', title:'全部列在管線頁', onclick:function(){ ui.view = 'pipeline'; render(); }, text:'看全部 ' + waiting }) : null;
+  var waiting = data.decisions.length + data.e2e.length;
+  var chips = data.decisions.map(function(q){
+    return el('button', { cls:'wchip', title:q.question, onclick:function(){ ui.answer = q.ref; render(); }, text:waitLabel(q) });
+  }).concat(data.e2e.map(function(e){
+    return el('button', { cls:'wchip', title:'親手試用 ' + e.id, onclick:function(){ ui.answer = 'e2e:' + e.id; render(); }, text:'試用 · ' + e.id });
+  }));
+  var field = waiting ? el('div', { cls:'waits' }, chips)
+    : el('div', { cls:'q', text: data.halted ? '停機中:' + data.halted.reason : '沒有要你決定的事。背景迴圈會自己推進;要新功能就在 Front 說。' });
   return el('div', { cls:'inputbar' }, [
     el('span', { cls:'owner' + (waiting ? ' ask' : '') }, [span('odot'), waiting ? '要你決定 · ' + waiting : 'FRONT']),
-    el('div', { cls:'field' }, [el('div', { cls:'q', title: q ? q.question : '' }, text), more, btn])
+    el('div', { cls:'field' }, [field, waiting ? el('span', { cls:'send ghost', text:'點一件來回答' }) : null])
   ]);
 }
 
@@ -909,7 +1004,8 @@ function releaseState(rel){
   if (data.mode && data.mode.mode === 'brownfield' && rel === 'v0') return { st:'done', ns:[], sub:[['ok', '既有程式'], [data.mode.asis ? 'ok' : 'now', data.mode.asis ? 'AS-IS ✓' : 'AS-IS 還沒寫'], [data.mode.baseline ? 'ok' : 'now', data.mode.baseline ? '基線 ✓' : '基線還沒記']] };
   var ns = data.nodes.filter(function(n){ return rel === '(未分版)' ? !n.release : n.release === rel; });
   var pending = data.decisions.some(function(d){ var p = proposalOf(d.ref); return p && p.release === rel; });
-  if (!ns.length) return { st: pending ? 'active' : '', ns: ns, sub: pending ? [['now', '提案等你批准']] : [] };
+  var newMap = data.decisions.some(function(d){ var p = proposalOf(d.ref); return p && p.roadmap; });
+  if (!ns.length) return { st: pending ? 'active' : '', ns: ns, sub: pending ? [['now', '提案等你批准']].concat(newMap ? [['', '這段說明是舊的,批准後換成提案的版本']] : []) : [] };
   var done = ns.filter(function(n){ return n.status === 'done'; }).length;
   var integ = ns.filter(function(n){ return n.kind === 'integration'; })[0];
   var tried = integ && integ.e2e === 'ok';
@@ -937,7 +1033,9 @@ function brownfieldBanner(){
       : span('ok', '基線 ' + m.baseline.main_sha + ':全綠'));
   }
   items.push(m.asis ? span('ok', 'docs/AS-IS.md ✓') : span('warn', '還沒有 docs/AS-IS.md(請 Front 做 brownfield-onboard)'));
-  return el('div', { cls:'bf-banner' }, items);
+  // v4.13: one short line; the test command and baseline details open on click
+  var bad = !m.baseline || !m.asis || m.baseline.gates.some(function(g){ return g.exit !== 0 && g.failing == null; });
+  return el('div', openAttrs('bf', 'bf-banner'), [items[0], span(bad ? 'warn' : 'ok', bad ? '有要處理的 ▸' : '✓ ▸'), el('span', { cls:'bf-more' }, items.slice(1))]);
 }
 
 function renderPlanning(main){
@@ -967,22 +1065,36 @@ function renderPlanning(main){
       var p = k === 'proposal' ? proposalOf(r.ref) : null;
       var body = el('div', { cls:'b' }, [r.question || e.text]);
       if (p) {
+        // v4.13: one line per node (id, title, dependencies); intent and files open on click. owns and the pinned files are one list (📌 = characterize pins it first)
         p.nodes.forEach(function(n){
-          body.appendChild(el('div', { cls:'pnode' }, [
-            el('div', { cls:'pid' }, [n.id, span('', n.kind + (n.depends_on.length ? ' · ← ' + n.depends_on.join(', ') : ''))]),
-            el('div', { cls:'pin', text:(n.title ? n.title + ':' : '') + (n.intent || '') }),
-            el('div', { cls:'chips' }, n.owns.map(function(o){ return span('chip', o); })),
-            n.characterize ? el('div', { cls:'chips' }, n.characterize.skip ? [span('chip pin-skip', '不釘現況:' + n.characterize.skip)]
-              : [span('chip pin', '先釘住現有行為')].concat(n.characterize.targets.map(function(t){ return span('chip pin', t); }))) : null
+          var pinned = n.characterize && n.characterize.targets ? n.characterize.targets : [];
+          var files = n.owns.concat(pinned.filter(function(t){ return n.owns.indexOf(t) < 0; }));
+          body.appendChild(el('div', openAttrs('pn-' + p.id + ':' + n.id, 'pnode'), [
+            el('div', { cls:'pid' }, [n.id, span('pt', n.title || ''), span('', n.kind + (n.depends_on.length ? ' · ← ' + n.depends_on.join(', ') : ''))]),
+            el('div', { cls:'pbody' }, [
+              el('div', { cls:'pin', text:n.intent || '' }),
+              el('div', { cls:'chips' }, files.map(function(o){ return pinned.indexOf(o) >= 0 ? span('chip pin', '📌 ' + o) : span('chip', o); })
+                .concat(n.characterize && n.characterize.skip ? [span('chip pin-skip', '不釘現況:' + n.characterize.skip)] : []))
+            ])
           ]));
         });
-        p.gherkin.forEach(function(g){
-          body.appendChild(el('div', openAttrs('gk-' + p.id + ':' + g.path, 'gk-file'), ['▸ ' + g.path + ' · ' + g.scenarios + ' 個場景', el('pre', { text:g.text })]));
+        var gkItems = p.gherkin.map(function(g){
+          return el('div', openAttrs('gk-' + p.id + ':' + g.path, 'gk-file'), ['▸ ' + g.path + ' · ' + g.scenarios + ' 個場景', el('pre', { text:g.text })]);
         });
+        if (gkItems.length > 1) {
+          var total = p.gherkin.reduce(function(a, g){ return a + g.scenarios; }, 0);
+          var grp = el('div', openAttrs('gkg-' + p.id, 'gk-group'), ['▸ ' + gkItems.length + ' 個 gherkin 檔 · 共 ' + total + ' 個場景']);
+          var lst = el('div', { cls:'gk-list', onclick:function(ev){ ev.stopPropagation(); } }, gkItems);
+          grp.appendChild(lst);
+          body.appendChild(grp);
+        } else gkItems.forEach(function(x){ body.appendChild(x); });
       }
       var replacedBy = null;
       for (var j = 0; j < data.timeline.length; j++) { var y = data.timeline[j]; if (y.type === 'decision_request' && y.raw && (y.raw.supersedes || []).indexOf(r.ref) >= 0) { replacedBy = y.raw.ref; break; } }
       if (replacedBy) body.appendChild(el('div', { cls:'opts' }, [el('div', { cls:'gopt' }, [span('gk', '—'), span('gt', '已被 ' + replacedBy.replace('node:', '') + ' 取代,不用決定')])]));
+      else if (r.options && r.options.length && data.decisions.some(function(q){ return q.ref === r.ref; })) {
+        body.appendChild(answerBox(data.decisions.filter(function(q){ return q.ref === r.ref; })[0]));
+      }
       else if (r.options && r.options.length) {
         var answer = null;
         for (var i = 0; i < data.timeline.length; i++) { var x = data.timeline[i]; if (x.type === 'decision' && x.raw && x.raw.ref === r.ref && x.seq > e.seq) { answer = x.raw.choice; break; } }
@@ -1017,7 +1129,7 @@ function renderPlanning(main){
   grid.appendChild(el('div', { cls:'ps-chat' }, [
     el('div', { cls:'pch' }, [span('av', 'F'), span('nm', 'Front · intake'), span('ph', 'idea → 路線圖 → gherkin → DAG')]),
     st,
-    el('div', { cls:'ps-free' }, [el('div', { cls:'hint', text: q ? '等你回答:' + short(q.question, 60) + '(在 Front 回答)' : '要新功能或改需求,在 Front 說;這頁只讀。' })])
+    el('div', { cls:'ps-free' }, [el('div', { cls:'hint', text: q ? (LIVE ? '有 ' + data.decisions.length + ' 件要你決定:在上面的卡片或最下面那排回答,也可以在 Front 說。' : '有 ' + data.decisions.length + ' 件要你決定(在 Front 回答)') : '要新功能或改需求,在 Front 說。' })])
   ]));
 
   // Right: roadmap progress
@@ -1212,7 +1324,7 @@ render();
 if (LIVE) setInterval(function(){
   if (ui.playing) return;
   // Do not redraw while the accounts page is being typed in (it would clear the input box)
-  if (ui.view === 'accounts' && document.activeElement && /^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return;
+  if (document.activeElement && /^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName)) return;
   fetch('data.json', { cache:'no-store' }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(nd){
     var back = !!ui.offline;
     ui.offline = null;

@@ -69,7 +69,7 @@ const HELP = `dlm —— dev-loop-mcp v${VERSION}
   dlm unblock <node> --verbatim "..."          使用者親自解除封鎖
   dlm settings [--autonomy 0|1|2] [--budget 8] [--parallel 3] --verbatim "..."   改自治等級、每日預算、同時幾個 worker(只改有給的)
   dlm status [--json]
-  dlm dashboard [--out file.html] [--serve [port]]   視覺化主控台:寫成一個 HTML 檔,或開本機頁面即時更新(--serve 時可在「帳號」頁設定帳號)
+  dlm dashboard [--out file.html] [--serve [port]]   視覺化主控台:寫成一個 HTML 檔,或開本機頁面即時更新(--serve 時可以直接回答等你的事、在「帳號」頁設定帳號)
   (--verbatim 是你的原話,可省略;對得上 hook 簽章過的原話時,事件會記下那句話的 hash)
 
 訂閱帳號(v4.6,一個角色可以輪流用好幾個帳號,被限流就換下一個)

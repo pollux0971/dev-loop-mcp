@@ -88,6 +88,36 @@ describe('dlm dashboard(唯讀主控台)', () => {
     }
   });
 
+  test('answer from the page: POST /api/decide only for an open decision and one of its options, with your words; token / Origin checked', async () => {
+    const proj = makeProject();
+    proposeFeature(proj, CALC, CALC_GHERKIN);
+    const server = await serveDashboard(proj, { port: 0, log: () => {} });
+    try {
+      const base = `http://127.0.0.1:${server.address().port}`;
+      const html = await (await fetch(`${base}/`)).text();
+      const token = JSON.parse(html.match(/var TOKEN = ("[0-9a-f]+");/)[1]);
+      const post = (path, body, headers = {}) => fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dlm-token': token, ...headers }, body: JSON.stringify(body) });
+      const q = (await (await fetch(`${base}/data.json`)).json()).decisions[0];
+      assert.ok(q && q.ref.startsWith('node:'), 'the proposal waits for you');
+      const ok = { ref: q.ref, choice: 'yes', verbatim: '好,做吧' };
+      const before = readEvents(proj).length;
+      assert.equal((await post('/api/decide', ok, { 'x-dlm-token': 'nope' })).status, 403);
+      assert.equal((await post('/api/decide', ok, { origin: 'http://evil.example' })).status, 403);
+      assert.match((await (await post('/api/decide', { ...ok, choice: 'maybe' })).json()).out, /選項只能是 yes \/ no/);
+      assert.match((await (await post('/api/decide', { ...ok, verbatim: '   ' })).json()).out, /原話/);
+      assert.equal((await post('/api/decide', { ...ok, ref: 'stuck:nope#1' })).status, 400);
+      assert.equal((await post('/api/confirm', { node: 'calc/v1', ok: true, verbatim: '可以' })).status, 400, 'nothing waits for a hand trial');
+      assert.equal(readEvents(proj).length, before, 'refused requests wrote nothing');
+      const r = await (await post('/api/decide', ok)).json();
+      assert.ok(r.ok, r.out);
+      const ev = readEvents(proj).filter((e) => e.type === 'decision').at(-1);
+      assert.deepEqual([ev.ref, ev.choice, ev.verbatim], [q.ref, 'yes', '好,做吧']);
+      assert.equal((await post('/api/decide', ok)).status, 400, 'already decided');
+    } finally {
+      server.close();
+    }
+  });
+
   test('不認得的旗標直接拒絕', () => {
     const proj = makeProject();
     const r = run(`node ${join(REPO, 'tools', 'dlm.mjs')} dashboard --open`, { cwd: proj });

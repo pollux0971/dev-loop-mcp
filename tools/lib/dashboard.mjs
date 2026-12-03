@@ -134,7 +134,11 @@ export function dashboardData(root, extra = {}) {
     blocked: snapshot.blocked,
     budget: snapshot.budget,
     warnings: snapshot.warnings,
-    decisions: openDecisions(state).map((d) => ({ ref: d.ref, question: d.question, options: d.options, recommendation: d.recommendation ?? null, reason: d.reason ?? null })),
+    decisions: openDecisions(state).map((d) => ({
+      ref: d.ref, question: d.question, options: d.options, recommendation: d.recommendation ?? null, reason: d.reason ?? null,
+      // shown as plain text (never HTML); it is the worker's own words, so the page labels where it came from
+      untrusted_text: d.untrusted_text ? String(d.untrusted_text).slice(0, 4000) : null, untrusted_source: d.untrusted_source ?? null,
+    })),
     e2e: pendingE2e(state).map((n) => ({ id: n.id, scenarios: n.e2e.scenarios ?? [], try: n.e2e.try ?? [] })),
     nodes,
     cost: { total_usd: round(costTotal), by_role: mapRound(costByRole), by_node: mapRound(costByNode) },
@@ -214,6 +218,8 @@ function readProposals(root) {
       id: n.id, title: n.title, kind: n.kind ?? 'phase', intent: clip(n.intent, 600), owns: n.owns ?? [], depends_on: n.depends_on ?? [],
       characterize: n.characterize?.skip ? { skip: clip(n.characterize.skip, 200) } : n.characterize?.targets ? { targets: n.characterize.targets } : null,
     })),
+    // v4.13: the proposal brings its own roadmap; the page says the roadmap on the right changes once it is approved
+    roadmap: Object.keys(p.files ?? {}).some((f) => /(^|\/)ROADMAP\.md$/.test(f)),
     gherkin: Object.entries(p.files ?? {}).filter(([f]) => f.endsWith('.feature')).map(([path, text]) => ({
       path, scenarios: (String(text).match(/^\s*Scenario( Outline)?:/gm) ?? []).length, text: clip(String(text), 6000),
     })),
@@ -292,14 +298,43 @@ export function accountArgv(body) {
   }
 }
 
+const VERBATIM_MAX = 4000;
+function verbatimOf(body) {
+  const v = typeof body.verbatim === 'string' ? body.verbatim.trim() : '';
+  if (!v) throw new Error('要有你的原話');
+  if (v.length > VERBATIM_MAX || v.includes('\0')) throw new Error(`原話最多 ${VERBATIM_MAX} 字`);
+  return v;
+}
+
+/**
+ * v4.13: answer from the dashboard. POST /api/decide { ref, choice, verbatim } and POST /api/confirm { node, ok, verbatim }.
+ * Only a decision that is open right now and one of its own options; the words typed on the page are the verbatim (the person at this machine).
+ */
+export function decideArgv(root, body) {
+  const events = readEvents(root);
+  const state = replay(events, loadDag(root));
+  const q = openDecisions(state).find((d) => d.ref === body?.ref);
+  if (!q) throw new Error('這件事已經決定過了,或不存在(重新整理頁面)');
+  const keys = (q.options ?? []).map((o) => o.key);
+  if (!keys.includes(body.choice)) throw new Error(`選項只能是 ${keys.join(' / ')}`);
+  return ['decide', q.ref, body.choice, '--verbatim', verbatimOf(body)];
+}
+export function confirmArgv(root, body) {
+  const state = replay(readEvents(root), loadDag(root));
+  const n = pendingE2e(state).find((x) => x.id === body?.node);
+  if (!n) throw new Error('這個節點沒有在等你試用(重新整理頁面)');
+  if (typeof body.ok !== 'boolean') throw new Error('ok 要是 true 或 false');
+  return ['confirm', n.id, body.ok ? 'yes' : 'no', '--verbatim', verbatimOf(body)];
+}
+
 function sameToken(a, b) {
   const x = Buffer.from(String(a ?? ''));
   const y = Buffer.from(String(b ?? ''));
   return x.length === y.length && x.length > 0 && timingSafeEqual(x, y);
 }
 
-/** POST /api/account: accepts only pages from this machine and this launch (Host / Origin is 127.0.0.1, has x-dlm-token, JSON). */
-function accountApi(root, req, res, { token, port }) {
+/** POST /api/*: accepts only pages from this machine and this launch (Host / Origin is 127.0.0.1, has x-dlm-token, JSON). toArgv turns the body into dlm CLI arguments (no shell). */
+function postApi(root, req, res, { token, port }, toArgv) {
   const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   const send = (code, obj) => res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(obj));
   if (!hosts.includes(req.headers.host)) return send(403, { ok: false, out: 'Host 不對' });
@@ -310,20 +345,21 @@ function accountApi(root, req, res, { token, port }) {
   req.on('data', (c) => { raw += c; if (raw.length > 16384) req.destroy(); });
   req.on('end', () => {
     let argv;
-    try { argv = accountArgv(JSON.parse(raw)); } catch (e) { return send(400, { ok: false, out: e.message }); }
+    try { argv = toArgv(JSON.parse(raw)); } catch (e) { return send(400, { ok: false, out: e.message }); }
     const r = spawnSync(process.execPath, [DLM, ...argv], { cwd: root, encoding: 'utf8', timeout: 60000 });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
     return send(200, { ok: r.status === 0, out });
   });
 }
 
-/** --serve: bind only 127.0.0.1. GET is the read-only dashboard; POST is only for account settings. Every request replays the ledger again, so it always matches dlm status. */
+/** --serve: bind only 127.0.0.1. GET is the dashboard; POST is for account settings and (v4.13) answering what waits for you. Every request replays the ledger again, so it always matches dlm status. */
 export function serveDashboard(root, { port = 7171, intervalMs = 5000, log = console.log } = {}) {
   const token = randomBytes(24).toString('hex');
   let bound = port;
   const server = createServer((req, res) => {
     const path = req.url.split('?')[0];
-    if (req.method === 'POST' && path === '/api/account') { accountApi(root, req, res, { token, port: bound }); return; }
+    const posts = { '/api/account': accountArgv, '/api/decide': (b) => decideArgv(root, b), '/api/confirm': (b) => confirmArgv(root, b) };
+    if (req.method === 'POST' && posts[path]) { postApi(root, req, res, { token, port: bound }, posts[path]); return; }
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
     try {
       if (path === '/data.json') {
@@ -343,7 +379,7 @@ export function serveDashboard(root, { port = 7171, intervalMs = 5000, log = con
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {
       bound = server.address().port;
-      log(`主控台:http://127.0.0.1:${bound}/ (每 ${intervalMs / 1000} 秒更新;「帳號」頁可以設定訂閱帳號;Ctrl+C 結束)`);
+      log(`主控台:http://127.0.0.1:${bound}/ (每 ${intervalMs / 1000} 秒更新;要你決定的事可以直接在頁面回答;「帳號」頁可以設定訂閱帳號;Ctrl+C 結束)`);
       resolveP(server);
     });
   });

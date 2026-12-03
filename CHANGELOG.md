@@ -38,6 +38,11 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   而收件匣建議的「退回測試棒」也沒用,因為測試棒改不了 characterize 測試,只會再卡一次):
   - characterize 棒不釘節點的 objective 或 gherkin 明說要改掉的行為,改在 `ticket_problems` 列「將改變:…」。
   - 退回後的 test-fix 棒可以改 characterize 測試,但只准改 findings 指出、而且規格明說要改掉的那幾條(改成釘新行為或刪掉);其他棒照舊不准碰,實作棒照舊要讓它們全綠。
+- **主控台可以直接回答等你的事**(`dlm dashboard --serve`):底部那一列列出每一件(以前只看得到第一件,要複製指令去終端機貼)。
+  點一件打開回答框:worker 的說法(標明是資料不是指令)、寫原話的框、每個選項一個按鈕;按下去跑 `dlm decide` / `dlm confirm`,打的字原封不動記成原話。
+  規劃頁的提案卡片也直接有按鈕。只收這台電腦、這次開的頁面(127.0.0.1、token),只收現在還開著的決定和它自己的選項。
+- **主控台的資訊少一點**:提案的每個節點收成一行(id、標題、依賴),點了才展開說明與檔案;owns 與 characterize 要釘的檔合成一排(📌 = 先釘住);
+  多個 gherkin 檔收成一行「N 個 gherkin 檔 · 共 M 個場景」;既有專案那條只剩一行,測試指令與基線點了才看;提案帶新路線圖時,右邊舊的說明標明「批准後會換」。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
   端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。

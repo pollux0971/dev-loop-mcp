@@ -322,7 +322,7 @@ node tools/dlm.mjs dashboard           # no server: writes .dlm/dashboard.html, 
 node tools/dlm.mjs hub                 # all projects; click one to open its dashboard
 ```
 
-The dashboard is read-only, with one exception: the Accounts page. It is built from the same ledger replay as `dlm status`. It never writes events and binds only to 127.0.0.1. Decisions still go through Front or `dlm decide`. The bar at the bottom always shows what's waiting for you and the exact command to answer it.
+The dashboard is built from the same ledger replay as `dlm status` and binds only to 127.0.0.1. With `--serve` you can answer what waits for you right on the page: the bar at the bottom lists every item, and each opens a panel with the worker's own words, a box for yours, and one button per option. It runs `dlm decide` / `dlm confirm` with what you typed as the verbatim (with nothing typed, the button you pressed is your answer). The Accounts page edits accounts. Nothing else on the page writes. The saved `.html` snapshot cannot answer; it shows the command instead.
 
 **Which page it opens on:** when nothing is being built (no worker running, nothing being checked, blocked or ready to dispatch, no merge waiting), it opens on **Planning**, because the next step is planning the next version with Front. Otherwise it opens on the **Console**.
 
