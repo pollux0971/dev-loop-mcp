@@ -53,8 +53,8 @@ nightmare-assault 是一個既有的 Python 專案(LLM 驅動的文字恐怖遊�
 | F11 | 每一棒只要跑了專案的測試就被退回:測試寫出 `dev/reports/degraded-witness/*.jsonl` 和一個 symlink,缺設定檔時還自動產生 `config/config.json`,全都在專案的 `.gitignore` 裡。characterize 棒 2 次、test 棒 3 次全是這個原因,之後卡住等使用者 | 會:測試報告、log、快取 | 4.13 修:被專案 ignore、不在 allowed_paths 的檔留在副本,不算越界 |
 | F12 | characterize 棒把節點要改掉的舊行為也釘住了(測試名字就叫 `..._yet`、`..._today`,例如「未知的模式不會被拒絕」)。實作棒做完後兩邊不可能同時綠,回報「測試寫錯」;收件匣建議「退回測試棒」,但測試棒不准改 characterize 測試,退回也只會再卡 | 會:只要節點改的是既有行為 | 4.13 修:characterize 棒不釘規格要改掉的行為;test-fix 棒可以改 findings 指出的那幾條 characterize 測試 |
 | F13 | 用訂閱帳號跑,CLI 回報的花費(照 API 價估算)被算進每日 $30 上限:半天估到 $13,照這速度下午就會停工,其實一毛錢都沒花 | 會:用月費方案的都會 | 4.13 修(`32ec466`):dlm 帳號跑的記成「月費額度(估)」,不算進上限 |
-| F14 | 背景迴圈正跑到一半時 `dlm upgrade`:升級的 commit 收進了那一輪剛重畫的 `STATUS.md`(帳本 #117),帳本卻還是 #115。之後合併前的全 gate 跑 `dlm check` 一直紅,一棒白做被退回 | 會 | 4.13 修:upgrade 拿著 tick.lock 把產生檔跟帳本一起 commit;有 tick 在跑就留給它 |
-| F15b | 升級後背景迴圈還在跑啟動時的舊程式,修正要手動重開才生效 | 會 | 4.13 修:每一輪之間發現 `.dlm-install.json` 變了就用新程式重開自己 |
+| F14 | 背景迴圈正跑到一半時 `dlm upgrade`:升級的 commit 收進了那一輪剛重畫的 `STATUS.md`(帳本 #117),帳本卻還是 #115。之後合併前的全 gate 跑 `dlm check` 一直紅,一棒白做被退回 | 會 | 4.13 修(`14f3b34`):upgrade 拿著 tick.lock 把產生檔跟帳本一起 commit;有 tick 在跑就留給它 |
+| F16 | 升級後背景迴圈還在跑啟動時的舊程式,修正要手動重開才生效 | 會 | 4.13 修(`14f3b34`):每一輪之間發現 `.dlm-install.json` 變了就用新程式重開自己 |
 
 ## 還沒解決
 
