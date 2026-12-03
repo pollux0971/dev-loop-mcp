@@ -155,6 +155,11 @@
 | `PASS` = 測試或步驟定義確實和 gherkin 矛盾(或要求了 gherkin 沒說的東西),要退回測試棒修正。reason 指出哪一行、應該怎麼改。 | 只靠 prompt |
 | `FAIL` = 測試沒錯,是實作的問題。reason 寫實作棒該怎麼做。 | 只靠 prompt |
 | `ASK_USER` = gherkin 本身有歧義或自相矛盾,要使用者決定。 | 只靠 prompt |
+| `PASS` = 父節點確實要先有這個才做得完,而且 owns 只包含做這件事需要的檔。reason 寫你怎麼確認的(檔案:行)。 | 只靠 prompt |
+| `FAIL` = 不需要子節點,父節點在原範圍內就做得完。reason 一定要寫**具體**怎麼做(哪個檔、哪個函式);寫不出來就不要 FAIL。 | 只靠 prompt |
+| `ASK_USER` = 提案會改到產品方向、規則層、契約,或 owns 明顯太大。 | 只靠 prompt |
+| 使用者的決定是定案,不要推翻。跟它衝突就 ASK_USER,說清楚衝突在哪。 | 只靠 prompt |
+| 不要給跟之前一樣、已經失敗過的指引或判決(鬼打牆)。同一條路走過還是卡住,就換一條具體的路,或 ASK_USER。 | 只靠 prompt |
 
 ### 原則:accept
 
@@ -175,6 +180,16 @@
 |---|---|
 | worker 說卡住時,先問工單的前提對不對(intent、owns、gherkin 有沒有互相矛盾、要的檔是不是在 owns 外),再判斷是不是 worker 的做法錯了。 | 只靠 prompt |
 | 前提錯了是工單的問題:ASK_USER,說清楚哪裡矛盾。前提對但做法錯:PASS 並給具體指引(哪個檔、哪個函式、怎麼改)。 | 只靠 prompt |
+
+### 原則:spawn
+
+來源:`prompts/principles/critic-spawn.md`
+
+| 準則 | 機器把關 |
+|---|---|
+| 先確認 worker 說的缺口是真的:讀 `worker-escalation` 指的檔,看父節點的 owns 裡是不是真的做不到。 | 只靠 prompt |
+| owns 只能是補這個缺口需要的檔;順便重構、順便加功能的檔不算。太大就 ASK_USER,不要 PASS。 | 只靠 prompt |
+| 判 FAIL 要給 worker 一條在原範圍內走得通的具體做法;給不出來,PASS 或 ASK_USER,不要讓節點卡在原地。 | 只靠 prompt |
 
 ## Verifier 小模型
 

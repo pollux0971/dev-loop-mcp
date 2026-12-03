@@ -6,7 +6,7 @@
 |---|---|---|---|---|
 | L0 | 每次問你 | 問你 | 問你 | 問你 |
 | L1(預設) | script 全過且 Verifier 無異議就自動 | 問你 | 問你 | 問你 |
-| L2 | 同 L1 | 交 Critic,Critic 沒把握再問你 | 範圍在父節點之內就自動批准,否則問你 | 問你 |
+| L2 | 同 L1 | 交 Critic,Critic 沒把握再問你 | 範圍在父節點之內就自動批准;範圍外的 prereq 交 Critic(同一個節點只交一次);其他問你 | 問你 |
 
 `tier: strict` 的節點、沒有 `accept` 的 `shared/*` 節點:任何等級都要第二意見(L2+ 交 Critic,否則問你)。
 Verifier 模型沒設定(`backend: none`)時,有 gherkin 的最後一棒視同 ABSTAIN。`gates.chain` 沒有測試類 script 時,L1 以上不執行。

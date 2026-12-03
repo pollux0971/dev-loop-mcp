@@ -184,7 +184,7 @@ node tools/dlm.mjs onboard                               # 測試基線 + docs/A
 - **節點種類:** `phase`(一個能力的一版,例 `todo/v1`)、`integration`(`I1`)、`shared`(共用的東西,例如 `package.json`;只有 shared 節點能改 build 與 gate 的檔)。
 - **工具的 schema 列出每個欄位。** `dlm_propose_feature` 與 `dlm_propose_bundle` 說明每個欄位(型別取自 DAG 自己的 schema)。格式錯了當場擋下,並指出是哪一個欄位,例 `body.bundle.nodes[0].intent: 長度 > 300`。
 - **提案會提醒陷阱。** 提案照樣建立,但結果會帶 `warnings`(收件匣也看得到):新專案的節點把程式放在技術棧的 layout 資料夾以外(`layout.workspaces`:node-ts 是 `packages/`、`apps/`,python 是 `src/`;範本的單元測試只看那裡);或整合點的 gherkin 一字不差沿用能力的句子(它一開始就是綠的,測試棒永遠紅不了)。
-- **側向小功能。** worker 發現有個小功能得先有,可以提一個子節點(`v1.1`)。L2 時,範圍在父節點之內的子節點自動批准;否則問你。
+- **側向小功能。** worker 發現有個小功能得先有,可以提一個子節點(`v1.1`)。L2 時,範圍在父節點之內的子節點自動批准;範圍外但父節點少了它做不完的(prereq),有 Critic 就交 Critic;其他問你。
 
 ### 3. 一棒一棒施工,機器驗收
 
@@ -227,7 +227,7 @@ L2 時,ABSTAIN 交給 **Critic**:一個讀規格、檢查結果、diff,但不讀
 |---|---|---|---|
 | L0 | 每次問你 | 問你 | 問你 |
 | **L1**(預設) | 檢查全過就自動 | 問你 | 問你 |
-| L2 | 同 L1 | 交 Critic,Critic 沒把握再問你 | 範圍在父節點之內就自動 |
+| L2 | 同 L1 | 交 Critic,Critic 沒把握再問你 | 範圍在父節點之內就自動;範圍外的前置子節點交 Critic |
 
 **任何等級都只有你能決定:** 新功能與新版本(每一份提案)、契約 major 變更、規則層、預算與自治等級、`@e2e` 試用、停機後恢復。
 

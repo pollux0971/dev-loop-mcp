@@ -414,21 +414,41 @@ async function routeBlocked(ctx, d, report) {
       return;
     }
     const contained = scopeContained(child, node);
-    if (spawnRoute({ level, contained }) === 'auto') {
+    const route = spawnRoute({
+      level, contained, relation: spawn.relation, criticAvailable: criticConfigured(ctx.config), ruledBefore: spawnRuledBefore(ctx, node.id),
+    });
+    if (route === 'auto') {
       applySpawn(ctx, d, spawn, `autonomy-L${level}(子節點範圍在 ${node.id} 之內)`);
-    } else {
-      ctx.append('orchestrator', 'decision_request', {
-        ref: `spawn:${spawn.id}`,
-        question: `${node.id} 的 worker 提議新增子節點 ${spawn.id}(${spawn.relation});提案內容是 worker 寫的,見下方`,
-        untrusted_text: `title: ${spawn.title}\nintent: ${spawn.intent}\nowns: ${spawn.owns.join(', ')}`,
-        untrusted_source: `worker:${d.dispatch_id}`,
-        options: [{ key: 'yes', label: '批准,加進 DAG' }, { key: 'no', label: '不加,請 worker 在原範圍內完成' }],
-        ...spawnRecommendation({ contained, relation: spawn.relation }),
-        blocks: [node.id],
-        from: 'orchestrator',
-        detail_path: d.report_path,
-      });
+      return;
     }
+    let criticSays = null;
+    if (route === 'critic') {
+      const c = callCritic(ctx, d, node, { spawn, escalation: report });
+      if (c.value) ctx.append('critic', 'critic', { ref: `spawn:${spawn.id}`, dispatch_id: d.dispatch_id, verdict: c.value.verdict, reason: c.value.reason });
+      if (c.value?.verdict === 'PASS') {
+        applySpawn(ctx, d, spawn, `critic(L${level},範圍外的 prereq):${tail(c.value.reason, 300)}`);
+        return;
+      }
+      if (c.value?.verdict === 'FAIL') {
+        ctx.append('orchestrator', 'unblock', {
+          node_id: node.id, ref: `spawn:${spawn.id}`,
+          note: `Critic 判定不需要子節點 ${spawn.id}:${c.value.reason}。請照這個說明在原範圍內完成;再提子節點會直接問使用者。`,
+        });
+        return;
+      }
+      criticSays = c.value?.reason ?? (c.error ? `Critic 沒有回答(${c.error})` : null);
+    }
+    ctx.append('orchestrator', 'decision_request', {
+      ref: `spawn:${spawn.id}`,
+      question: `${node.id} 的 worker 提議新增子節點 ${spawn.id}(${spawn.relation});提案內容是 worker 寫的,見下方`,
+      untrusted_text: `title: ${spawn.title}\nintent: ${spawn.intent}\nowns: ${spawn.owns.join(', ')}${criticSays ? `\nCritic:${criticSays.slice(0, 600)}` : ''}`,
+      untrusted_source: `worker:${d.dispatch_id}`,
+      options: [{ key: 'yes', label: '批准,加進 DAG' }, { key: 'no', label: '不加,請 worker 在原範圍內完成' }],
+      ...spawnRecommendation({ contained, relation: spawn.relation }),
+      blocks: [node.id],
+      from: 'orchestrator',
+      detail_path: d.report_path,
+    });
     return;
   }
   const s = ctx.state.nodes.get(node.id);
@@ -541,8 +561,8 @@ function applySpawn(ctx, d, spawn, approvedBy) {
 
 function callCritic(ctx, d, node, extra) {
   const role = readRolePrompt(ctx.root, 'critic');
-  const question0 = extra?.testFix ? 'test-fix' : extra?.escalation ? 'escalation' : 'accept';
-  const principleFor = { accept: ['critic-accept'], escalation: ['critic-escalation'], 'test-fix': ['test'] };
+  const question0 = extra?.spawn ? 'spawn' : extra?.testFix ? 'test-fix' : extra?.escalation ? 'escalation' : 'accept';
+  const principleFor = { accept: ['critic-accept'], escalation: ['critic-escalation'], 'test-fix': ['test'], spawn: ['critic-spawn'] };
   const rules = withPrinciples(role.rules, readPrinciples(ctx.root, principleFor[question0]));
   const { reminder } = role;
   const data = [];
@@ -559,6 +579,14 @@ function callCritic(ctx, d, node, extra) {
     if (g) data.push(g);
   }
   if (extra?.escalation) add('worker-escalation', { summary: extra.escalation.summary, ticket_problems: extra.escalation.ticket_problems ?? [] });
+  if (extra?.spawn) {
+    const { id, title, intent, relation, owns, accept, gherkin_draft: gherkin } = extra.spawn;
+    add('spawn-proposal', { id, title, intent, relation, owns, accept, gherkin });
+  }
+  // What the user and the Critic already answered about this node: the user's words bind, and the Critic must not send
+  // the node round the same loop again (asked for by the user after the v4.13 real run).
+  const history = answerHistory(ctx, node.id);
+  if (history.length) add('answer-history', history);
   if (extra?.testFix && existsSync(d.worktree)) {
     // What the test leg wrote is not in this leg's diff: count from where the branch forked from main, and look only at tests and step definitions
     const fork = git(d.worktree, `merge-base ${ctx.config.main_branch} HEAD`, { allowFail: true }).stdout.trim();
@@ -592,6 +620,43 @@ function callCritic(ctx, d, node, extra) {
     if (r.value.reason?.length > 1500) r.value.reason = `${r.value.reason.slice(0, 1500)}…(全文見 ledger/dispatch/${d.dispatch_id}/critic-${ctx.state.maxSeq}.json)`;
   }
   return r;
+}
+
+/** The node an event or decision ref is about (refs name a dispatch, a stuck node, or a spawned child). */
+function refNode(ctx, ev) {
+  if (ev.node_id) return ev.node_id;
+  if (ev.dispatch_id) return ctx.state.dispatches.get(ev.dispatch_id)?.node_id ?? null;
+  const ref = String(ev.ref ?? '');
+  const i = ref.indexOf(':');
+  if (i < 0) return null;
+  const [kind, target] = [ref.slice(0, i), ref.slice(i + 1)];
+  if (kind === 'stuck') return target.split('#')[0];
+  if (kind === 'spawn') return [...ctx.state.dispatches.values()].reverse().find((x) => x.spawn?.id === target)?.node_id ?? null;
+  return ctx.state.dispatches.get(target)?.node_id ?? null;
+}
+
+const HISTORY_MAX = 20;
+
+/** Answers already given about a node, oldest first: user and Critic decisions, Critic verdicts, guidance, rejections. */
+export function answerHistory(ctx, nodeId) {
+  const out = [];
+  for (const ev of ctx.events) {
+    if (!['decision', 'critic', 'unblock', 'reject'].includes(ev.type)) continue;
+    const about = ev.type === 'decision' ? refNode(ctx, { ref: ev.ref }) : refNode(ctx, ev);
+    if (about !== nodeId) continue;
+    const base = { seq: ev.seq, at: ev.ts ?? null, ref: ev.ref ?? null };
+    if (ev.type === 'decision') out.push({ ...base, by: ev.actor, choice: ev.choice, said: tail(ev.verbatim ?? '', 600) });
+    else if (ev.type === 'critic') out.push({ ...base, by: 'critic', verdict: ev.verdict, reason: tail(ev.reason ?? '', 600) });
+    else if (ev.type === 'unblock') out.push({ ...base, by: ev.actor, guidance: tail(ev.note ?? '', 600) });
+    else out.push({ ...base, by: ev.actor, rejected: tail(ev.reason ?? '', 300), findings: (ev.findings ?? []).map((f) => f.check) });
+  }
+  return out.slice(-HISTORY_MAX);
+}
+
+/** Loop guard for spawns: the Critic already ruled on one from this node, or the user already answered one. */
+function spawnRuledBefore(ctx, nodeId) {
+  return ctx.events.some((ev) => (ev.type === 'critic' || ev.type === 'decision')
+    && String(ev.ref ?? '').startsWith('spawn:') && refNode(ctx, { ref: ev.ref }) === nodeId);
 }
 
 /** An attempt that was sent back or failed: keep a tag and reset the worktree to how it was before this attempt started. Out-of-bounds changes do not follow the next attempt into main. */

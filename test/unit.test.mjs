@@ -236,7 +236,7 @@ test('v4.9 每棒的原則:棒別對應、重做加 retry、缺檔就略過、ru
   assert.deepEqual(workerPrinciples('dev', true), ['dev', 'retry']);
   assert.deepEqual(workerPrinciples('integrate', false), ['integrate']);
   const payload = join(REPO, 'payload');
-  for (const n of ['test', 'dev', 'integrate', 'retry', 'critic-accept', 'critic-escalation']) {
+  for (const n of ['test', 'dev', 'integrate', 'retry', 'critic-accept', 'critic-escalation', 'critic-spawn']) {
     assert.ok(readPrinciples(payload, [n]).startsWith('## 這一棒的原則'), `payload 有 ${n} 原則檔`);
   }
   assert.equal(readPrinciples(payload, ['nope']), '', '缺檔不丟錯');

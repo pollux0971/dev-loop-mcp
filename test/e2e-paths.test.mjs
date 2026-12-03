@@ -6,7 +6,7 @@ import { spawnRecommendation } from '../tools/lib/autonomy.mjs';
 import { loadDag, getNode } from '../tools/lib/dag.mjs';
 import { decide } from '../tools/lib/inbox.mjs';
 import { append, readEvents } from '../tools/lib/ledger.mjs';
-import { Ctx, commitState, harvest, tick } from '../tools/lib/orchestrator.mjs';
+import { Ctx, answerHistory, commitState, harvest, tick } from '../tools/lib/orchestrator.mjs';
 import { status as snapshot } from '../tools/lib/ops.mjs';
 import { replay } from '../tools/lib/state.mjs';
 import { readJson, writeJson } from '../tools/lib/util.mjs';
@@ -83,7 +83,7 @@ test('側向延伸 L1:同樣的提案要問使用者', async () => {
   assert.ok(!getNode(loadDag(proj), 'calc/v1.1'), '沒批准前不進 DAG');
 });
 
-test('a prereq child outside the parent scope still asks the user, and recommends yes (no would be a dead end)', async () => {
+test('a prereq child outside the parent scope asks the user when there is no Critic, and recommends yes (no would be a dead end)', async () => {
   const proj = makeProject({ mode: 'spawn-out', level: 2 });
   addNode(proj, CALC, CALC_GHERKIN);
   const s = await tickUntil(proj, (st) => openRequests(st).some((r) => r.ref === 'spawn:calc/v1.1'));
@@ -93,6 +93,51 @@ test('a prereq child outside the parent scope still asks the user, and recommend
   assert.ok(!getNode(loadDag(proj), 'calc/v1.1'), 'outside the scope: never added without the user, even at L2');
   assert.deepEqual(spawnRecommendation({ contained: false, relation: 'followup' }).recommendation, 'no');
   assert.deepEqual(spawnRecommendation({ contained: true, relation: 'followup' }).recommendation, 'yes');
+});
+
+test('L2 with a Critic: an out-of-scope prereq goes to the Critic; PASS adds it, and later Critic calls see the answer history', async () => {
+  const log = join(tempDir(), 'critic.log');
+  const proj = makeProject({
+    mode: 'spawn-out', level: 2,
+    config: { verify: { rerun_allow: ['git status'] }, agents: { critic: { cmd: agentCmd({ verdict: 'PASS', reason: '讀過 packages/shared,父節點確實少了它' }, log) } } },
+  });
+  addNode(proj, { ...CALC, tier: 'strict' }, CALC_GHERKIN);
+  const s = await tickUntil(proj, (st) => st.nodes.get('calc/v1').status === 'done', { max: 40 });
+  const added = readEvents(proj).find((e) => e.type === 'node_added' && e.node_id === 'calc/v1.1');
+  assert.match(added.approved_by, /^critic/);
+  assert.ok(!openRequests(s).some((r) => r.ref === 'spawn:calc/v1.1'), 'the user was not asked');
+  const spawnCritic = readEvents(proj).filter((e) => e.type === 'critic' && e.ref === 'spawn:calc/v1.1');
+  assert.equal(spawnCritic.length, 1);
+  const prompts = readFileSync(log, 'utf8').split('\n=====\n');
+  const first = prompts.find((p) => /"question": "spawn"/.test(p));
+  assert.ok(first, 'the Critic was asked the spawn question');
+  assert.match(first, /<data source="spawn-proposal"/);
+  assert.match(first, /packages\/shared/);
+  const later = prompts.filter((p) => /"node_id": "calc\/v1"/.test(p) && /"question": "accept"/.test(p)).at(-1);
+  assert.ok(later, 'the parent went through a strict accept with the Critic');
+  assert.match(later, /<data source="answer-history"/);
+  assert.match(later, /spawn:calc\/v1\.1/);
+});
+
+test('L2 with a Critic: after the Critic said no to a spawn, the same node proposing again goes to the user (no loop)', async () => {
+  const proj = makeProject({
+    mode: 'spawn-out', level: 2,
+    config: { agents: { critic: { cmd: agentCmd({ verdict: 'FAIL', reason: '在 packages/calc/src/calc.mjs 裡直接寫 util 就好' }) } } },
+  });
+  addNode(proj, CALC, CALC_GHERKIN);
+  let s = await tickUntil(proj, (st) => openRequests(st).some((r) => r.ref === 'spawn:calc/v1.1'), { max: 30 });
+  const ev = readEvents(proj);
+  assert.equal(ev.filter((e) => e.type === 'critic' && e.ref === 'spawn:calc/v1.1').length, 1, 'the Critic ruled once');
+  assert.ok(ev.some((e) => e.type === 'unblock' && /Critic 判定不需要子節點/.test(e.note ?? '')), 'its FAIL went back to the worker as guidance');
+  assert.equal(s.nodes.get('calc/v1').status, 'blocked');
+
+  decide(proj, 'spawn:calc/v1.1', 'yes', '加吧');
+  s = await tickUntil(proj, (st) => st.nodes.get('calc/v1').status === 'done', { max: 30 });
+  assert.match(readEvents(proj).find((e) => e.type === 'node_added' && e.node_id === 'calc/v1.1').approved_by, /^decision:/);
+  const history = answerHistory(new Ctx(proj), 'calc/v1');
+  assert.ok(history.some((h) => h.by === 'critic' && h.verdict === 'FAIL'));
+  assert.ok(history.some((h) => h.by === 'user' && h.choice === 'yes' && h.said === '加吧'));
+  assert.ok(history.every((h, i) => i === 0 || h.seq > history[i - 1].seq), 'oldest first');
 });
 
 test('冪等:worker 還在跑時連續 tick 不會重派', async () => {

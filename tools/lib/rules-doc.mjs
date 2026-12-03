@@ -111,6 +111,7 @@ export function agentRulesMarkdown(root, version) {
   section('所有題目', 'prompts/critic.md', critic.split('<!-- REMINDER -->')[0], out, 'critic');
   section('原則:accept', 'prompts/principles/critic-accept.md', read(root, 'prompts/principles/critic-accept.md'), out, 'critic');
   section('原則:escalation', 'prompts/principles/critic-escalation.md', read(root, 'prompts/principles/critic-escalation.md'), out, 'critic');
+  section('原則:spawn', 'prompts/principles/critic-spawn.md', read(root, 'prompts/principles/critic-spawn.md'), out, 'critic');
   out.push('## Verifier 小模型', '', '每題用兩種問法各問一次,答案不一樣就棄權;只能回 FAIL / ABSTAIN / NO_OBJECTION(沒有 PASS)。', '');
   const vdir = join(root, 'prompts', 'verifier');
   const qs = existsSync(vdir) ? [...new Set(readdirSync(vdir).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.[ab]\.md$/, '')))].sort() : [];

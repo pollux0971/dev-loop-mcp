@@ -54,7 +54,13 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
     以前背景迴圈會一直跑啟動時的舊程式,升級的修正要等有人手動重開才生效。
 - **整合點找到的缺口,建議不再是死路**(實跑:I1 的 worker 發現 headless 世界走不到 v1 的結局,提了一個前置子節點,要改 I1 範圍以外的檔(整合點只擁有自己的腳本);
   dlm 建議「不加,請 worker 在原範圍內完成」,但 worker 剛說過原範圍做不到):範圍外的 `prereq` 子節點現在建議 yes,理由寫「父節點沒有它做不完,批准前看一下 owns」;
-  範圍外的 `followup` 子節點照舊建議 no。範圍外的子節點在任何自治等級都還是要你批准。
+  範圍外的 `followup` 子節點照舊建議 no。
+- **L2 的範圍外前置子節點交給 Critic**(實跑:使用者開了 L2「照 AI 建議就好」,範圍外的 prereq 還是停下來等他按):
+  L2 且有 Critic 時,範圍外的 `prereq` 子節點交 Critic 判斷。PASS 就加進 DAG;FAIL 要附在原範圍內做得完的具體做法,交回 worker;
+  沒把握或沒回答才問你。範圍外的 `followup`(會讓計畫變大)照舊問你。
+  防鬼打牆:同一個節點的子節點提案,Critic 判過一次或你回答過一次之後,下一次直接問你。
+- **Critic 看得到回答紀錄**:每次叫 Critic 都附上這個節點之前的回答(你的決定和原話、Critic 之前的判決、給 worker 的指引、退回原因,最近 20 筆)。
+  Critic 的規則寫明:你的決定是定案,不能推翻;不能給已經失敗過的同一個指引或判決。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
   端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。

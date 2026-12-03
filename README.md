@@ -186,7 +186,7 @@ New work always goes in as a **proposal** first. dlm writes it into the DAG only
 - **Node kinds:** `phase` (one version of one capability, e.g. `todo/v1`), `integration` (`I1`), `shared` (shared things like `package.json`; only a shared node may touch build and gate files).
 - **The tool schema lists every field.** `dlm_propose_feature` and `dlm_propose_bundle` describe each field (types taken from the DAG's own schema). Mistakes are rejected right away, with the exact field named, e.g. `body.bundle.nodes[0].intent: 長度 > 300` (length > 300).
 - **Proposals warn about traps.** The proposal still goes through, but comes back with `warnings` (also shown in the inbox) when: a new project's node puts code outside the stack's layout folders (`layout.workspaces`: node-ts `packages/` and `apps/`, python `src/`; the template's unit tests only look there), or an integration point's gherkin reuses a capability's sentences word for word (it would already be green, so its test leg could never start red).
-- **Side branches.** If a worker finds a small feature that must exist first, it can propose a child node (`v1.1`). At L2, a child that stays inside its parent's scope is approved automatically; otherwise you are asked.
+- **Side branches.** If a worker finds a small feature that must exist first, it can propose a child node (`v1.1`). At L2, a child that stays inside its parent's scope is approved automatically; a prereq outside it goes to the Critic when one is set; otherwise you are asked.
 
 ### 3. Relay legs and machine checks
 
@@ -229,7 +229,7 @@ At L2, ABSTAIN goes to the **Critic**, a large model that reads the spec, the ch
 |---|---|---|---|
 | L0 | asks you every time | asks you | asks you |
 | **L1** (default) | automatic when every check passes | asks you | asks you |
-| L2 | same as L1 | goes to the Critic; asks you if the Critic isn't sure | automatic inside the parent's scope |
+| L2 | same as L1 | goes to the Critic; asks you if the Critic isn't sure | automatic inside the parent's scope; an out-of-scope prereq goes to the Critic |
 
 **Always yours, at every level:** new features and versions (every proposal), major contract changes, the rules layer, budget and autonomy level, `@e2e` trials, and resuming after a halt.
 

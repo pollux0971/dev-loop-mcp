@@ -31,7 +31,9 @@ const env = JSON.parse(readFileSync('.dlm/envelope.json', 'utf8'));
 const mode = process.env.FAKE_MODE ?? 'good';
 const cap = env.node_id.split('/')[0];
 const isChild = /\/v\d+\.\d+$/.test(env.node_id);
-const dir = `packages/${cap}/src${isChild ? '/util' : ''}`;
+// spawn-out: the child owns packages/shared/**, so it writes there
+const childDir = mode === 'spawn-out' ? 'packages/shared/src/util' : `packages/${cap}/src/util`;
+const dir = isChild ? childDir : `packages/${cap}/src`;
 const testFile = `${dir}/${cap}.test.mjs`;
 const impl = `${dir}/${cap}.mjs`;
 
@@ -94,14 +96,14 @@ if (mode === 'escalate') {
   const cmd = `node --test ${testFile}`;
   report({ kind: 'done', summary: '寫好測試,目前是紅的', claims: [{ text: '測試是紅的', evidence: { cmd, exit: sh(cmd) } }] });
 } else if (env.leg === 'dev') {
-  if ((mode === 'spawn' || mode === 'spawn-out') && !isChild && !existsSync(`packages/${cap}/src/util/${cap}.mjs`)) {
+  if ((mode === 'spawn' || mode === 'spawn-out') && !isChild && !existsSync(`${childDir}/${cap}.mjs`)) {
     report({
       kind: 'blocked',
       summary: '需要先有 util',
       claims: [],
       spawn: {
         id: `${cap}/v1.1`, title: 'util', intent: '先提供 util', relation: 'prereq',
-        owns: [mode === 'spawn-out' ? 'packages/shared/**' : `packages/${cap}/src/util/**`], accept: `node --test packages/${cap}/src/util/${cap}.test.mjs`,
+        owns: [mode === 'spawn-out' ? 'packages/shared/**' : `packages/${cap}/src/util/**`], accept: `node --test ${childDir}/${cap}.test.mjs`,
         gherkin_draft: 'Feature: util\n  Scenario: util works\n    When util runs\n    Then it works\n',
       },
     });

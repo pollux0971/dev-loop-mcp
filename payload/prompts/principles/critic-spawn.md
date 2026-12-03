@@ -1,0 +1,3 @@
+- 先確認 worker 說的缺口是真的:讀 `worker-escalation` 指的檔,看父節點的 owns 裡是不是真的做不到。
+- owns 只能是補這個缺口需要的檔;順便重構、順便加功能的檔不算。太大就 ASK_USER,不要 PASS。
+- 判 FAIL 要給 worker 一條在原範圍內走得通的具體做法;給不出來,PASS 或 ASK_USER,不要讓節點卡在原地。
