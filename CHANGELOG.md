@@ -47,6 +47,11 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   用 dlm 帳號(`dlm account login` 登入的訂閱方案;派工時會清掉 `ANTHROPIC_API_KEY`)跑的 worker 與 Critic,花費另外記成「月費額度(估)」,
   不算進 `budget.daily_usd`;沒用帳號(API key、自己寫的 cmd)的照舊算。`dlm status`、收件匣、主控台、hub 兩個數字分開顯示,
   `status --json` 的 `budget` 多了 `quota_usd`。worker 的 cost 事件現在也記 `account`;以前的帳本從那一棒的 dispatch 找帳號,舊紀錄一樣分得開。
+- **背景迴圈在跑時也能安心 `dlm upgrade`**(實跑:升級當下背景迴圈正跑到一半,升級的 commit 收進了那一輪剛重畫的 `STATUS.md`、`DECISIONS.md`(帳本 #117),
+  帳本卻還是上一輪 commit 的 #115;之後每次合併前的全 gate 在 main + 分支跑 `dlm check`,都因為產生檔跟帳本對不上而紅,一棒白做被退回):
+  - `dlm upgrade` 拿著 tick.lock 重畫產生檔,跟帳本、`dag.json` 一起 commit。有一輪 tick 正在跑時,產生檔與帳本都留給那一輪自己 commit,升級結果的 `note` 會說。
+  - 背景迴圈每一輪之間看 `.dlm-install.json` 有沒有變:升級過就用新的程式重新啟動自己(`dlm run --daemon` 啟動的),前景的 `dlm run` 則結束並說要重跑。
+    以前背景迴圈會一直跑啟動時的舊程式,升級的修正要等有人手動重開才生效。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
   端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。

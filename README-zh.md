@@ -301,7 +301,7 @@ hub 每個專案一張卡:進度、哪個 worker 在哪個節點哪一棒用哪�
 
 ### 11. 背景迴圈、停機與預算
 
-- **`dlm run --daemon`**(MCP:`dlm_start_loop`)每 60 秒跑一輪:收件 → 驗證 → 合併 → 派工。`dlm run --stop`(`dlm_stop_loop`)會等這一輪做完才停,不會合併到一半被砍。
+- **`dlm run --daemon`**(MCP:`dlm_start_loop`)每 60 秒跑一輪:收件 → 驗證 → 合併 → 派工。`dlm run --stop`(`dlm_stop_loop`)會等這一輪做完才停,不會合併到一半被砍。`dlm upgrade` 之後,背景迴圈在下一輪之前會用新的程式重新啟動自己,不用手動重開。
 - **`dlm halt`** 不再派工,並終止還在跑的 worker(不算失敗)。只有你能 `resume`。
 - **預算:** `budget.daily_usd`(預設 $5;用 `dlm settings --budget` 或 `dlm_set_settings` 改)。worker 和 Critic 回報花費,今天的總額到上限就不再派工。用 dlm 帳號(訂閱方案)跑的不算:CLI 回報的只是照 API 價估的額度,不是實際被收的錢,另外顯示成「月費額度(估)」;只有 API key 或自己寫的 cmd 跑的才算進上限。
 - **基礎設施失敗**(429、5xx、逾時)不算 worker 的嘗試次數。dlm 會退避重派,連續太多次就停機。

@@ -24,7 +24,7 @@ import { CLAUDE_CRITIC_CMD, CLAUDE_VERIFIER_CMD, CLAUDE_WORKER_CMD, setup } from
 import { computeSnapshot } from './snapshot.mjs';
 import { loadStack } from './stack.mjs';
 import { replay } from './state.mjs';
-import { DlmError, ensureDir, lockHolder, pidAlive, readJson, tryLock } from './util.mjs';
+import { DlmError, ensureDir, lockHolder, pidAlive, readJson, sha256, tryLock } from './util.mjs';
 
 const DLM = fileURLToPath(new URL('../dlm.mjs', import.meta.url));
 /** This dlm's version: in the dev-loop-mcp repo read VERSION; in an installed project read .dlm-install.json. */
@@ -74,7 +74,8 @@ export async function loopStart(root, { interval = 60, maxTicks = null } = {}) {
   const args = [DLM, 'run', '--root', root, '--interval', String(sec)];
   if (maxTicks) args.push('--max-ticks', String(maxTicks));
   const out = openSync(join(root, '.dlm', 'run.log'), 'a');
-  const child = spawn(process.execPath, args, { cwd: root, detached: true, stdio: ['ignore', out, out] });
+  // DLM_LOOP_DAEMON tells the loop it was started here, so after a `dlm upgrade` it may start its successor the same way
+  const child = spawn(process.execPath, args, { cwd: root, detached: true, stdio: ['ignore', out, out], env: { ...process.env, DLM_LOOP_DAEMON: '1' } });
   let exited = null;
   child.on('exit', (code) => { exited = code ?? 'signal'; });
   child.unref();
@@ -91,6 +92,14 @@ export async function loopStart(root, { interval = 60, maxTicks = null } = {}) {
     await new Promise((r) => setTimeout(r, 100));
   }
   return { started: true, pid: child.pid, log: '.dlm/run.log', note: '已啟動,但 10 秒內還沒看到它拿到鎖;看 .dlm/run.log' };
+}
+
+/**
+ * v4.13: what the running loop compares between ticks to notice a `dlm upgrade` (it rewrites .dlm-install.json on every upgrade).
+ * Real run: the loop kept the code it was started with for hours after an upgrade, so fixes never reached it.
+ */
+export function installStamp(root) {
+  try { return sha256(readFileSync(join(root, '.dlm-install.json'))); } catch { return null; }
 }
 
 /** Ask the background loop to stop after this round (it is not killed in the middle of a merge). Wait up to `wait` seconds for it to actually stop. */

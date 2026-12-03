@@ -15,7 +15,7 @@ import { doctor, renderDoctor } from './lib/doctor.mjs';
 import { runHook } from './lib/hooks.mjs';
 import { mergeMcpJson, setup } from './lib/setup.mjs';
 import { ROLES, accountEnv, accountsFile, addAccount, cliOf, getAccount, loadAccounts, loginStatus, removeAccount, updateAccount } from './lib/accounts.mjs';
-import { VERSION, accountRows, decideOp, haltOp, loopPid, loopStart, loopStop, refreshRendered, runLockPath, runOp, runStopPath, setRole, setSettings } from './lib/ops.mjs';
+import { VERSION, accountRows, decideOp, haltOp, installStamp, loopPid, loopStart, loopStop, refreshRendered, runLockPath, runOp, runStopPath, setRole, setSettings } from './lib/ops.mjs';
 import { addProject, isDlmProject, loadProjects, projectVersion, registerInitialized, removeProject } from './lib/projects.mjs';
 import { isLegacyProject, legacyMessage } from './lib/legacy.mjs';
 import { hubToken, serveHub } from './lib/hub.mjs';
@@ -402,8 +402,22 @@ async function dispatchCommand(cmd, rest) {
       for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { release(); process.exit(0); });
       const interval = intervalSec * 1000;
       const max = maxTicks ?? Infinity;
+      const stamp = installStamp(root);
       for (let i = 1; i <= max; i++) {
         if (existsSync(runStopPath(root))) { unlinkSync(runStopPath(root)); console.log('收到停止要求,結束'); return 0; }
+        // v4.13: after `dlm upgrade` this process still runs the old code; hand over to a fresh one between ticks
+        if (installStamp(root) !== stamp) {
+          if (process.env.DLM_LOOP_DAEMON !== '1') { console.log('dlm 升級了,這個迴圈還是舊的程式:結束,重跑 dlm run 就會用新的'); return 0; }
+          release();
+          try {
+            const next = await loopStart(root, { interval: intervalSec, maxTicks: Number.isFinite(max) ? max - i + 1 : null });
+            console.log(`dlm 升級了:用新的程式重新啟動背景迴圈(pid ${next.pid}),這個舊的結束`);
+            return 0;
+          } catch (e) {
+            console.error(`dlm 升級了,但新的背景迴圈沒起來:${e.message}。修好之後跑 dlm run --daemon`);
+            return 1;
+          }
+        }
         const r = await tick(root, { log });
         if (r.busy) {
           console.log(`[tick ${i}] ${r.reason}`);

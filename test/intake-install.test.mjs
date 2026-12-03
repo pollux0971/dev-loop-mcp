@@ -6,7 +6,10 @@ import { loadDag } from '../tools/lib/dag.mjs';
 import { decide } from '../tools/lib/inbox.mjs';
 import { init, upgrade } from '../tools/lib/install.mjs';
 import { applyProposal, proposeFeature } from '../tools/lib/intake.mjs';
+import { append, readEvents } from '../tools/lib/ledger.mjs';
 import { tick } from '../tools/lib/orchestrator.mjs';
+import { renderAll, renderedPaths, writeRendered } from '../tools/lib/render.mjs';
+import { replay } from '../tools/lib/state.mjs';
 import { readJson, sha256, writeJson } from '../tools/lib/util.mjs';
 import { CALC, CALC_GHERKIN, cleanup, makeProject, sh, tempDir } from './helpers.mjs';
 
@@ -52,6 +55,51 @@ describe('dlm init / upgrade', () => {
     writeFileSync(join(proj, 'docs/dlm/VERIFIER.md'), 'changed too');
     assert.throws(() => upgrade(proj), (e) => /prompts\/critic\.md/.test(e.message) && /docs\/dlm\/VERIFIER\.md/.test(e.message));
     assert.equal(readFileSync(join(proj, 'prompts/critic.md'), 'utf8'), '我改過的 critic', '衝突時不覆蓋');
+  });
+  test('upgrade while the background loop is mid-tick: the commit never pairs fresh generated files with an older ledger', () => {
+    // the last seq a committed generated file says it was rendered from, and the last seq of the committed ledger
+    const headSeqs = (proj) => {
+      const status = renderedPaths(proj).find((p) => p.endsWith('STATUS.md'));
+      const rendered = Number(/from ledger seq (\d+)/.exec(sh(proj, `git show HEAD:${status}`))[1]);
+      const ledger = sh(proj, 'git show HEAD:ledger/events.jsonl').trim().split('\n').map((l) => JSON.parse(l).seq).at(-1);
+      return [rendered, ledger];
+    };
+    // a tick appends events and re-renders in the working tree, and commits both at its end
+    const midTick = (proj) => {
+      append(proj, 'orchestrator', 'note', { text: 'mid-tick' });
+      const dag = loadDag(proj);
+      const events = readEvents(proj);
+      writeRendered(proj, renderAll(proj, dag, replay(events, dag), events));
+    };
+    // a project whose ledger and generated files are already committed
+    const started = () => {
+      const proj = makeProject();
+      midTick(proj);
+      sh(proj, 'git add -A && git -c user.name=t -c user.email=t@t commit -qm state');
+      return proj;
+    };
+
+    // tick.lock free: generated files go in together with the ledger they came from
+    const idle = started();
+    midTick(idle);
+    upgrade(idle);
+    const [r1, l1] = headSeqs(idle);
+    assert.equal(r1, l1, 'committed generated files match the committed ledger');
+    assert.equal(sh(idle, 'git status --porcelain -- ledger'), '', 'the ledger went into the upgrade commit');
+
+    // a tick holds tick.lock: leave the generated files and the ledger to that tick's own commit
+    const busy = started();
+    const before = headSeqs(busy);
+    mkdirSync(join(busy, '.dlm'), { recursive: true });
+    writeFileSync(join(busy, '.dlm', 'tick.lock'), String(process.pid));
+    try {
+      midTick(busy);
+      const up = upgrade(busy);
+      assert.deepEqual(headSeqs(busy), before, 'HEAD keeps a consistent pair');
+      assert.match(up.note ?? '', /tick/);
+    } finally {
+      rmSync(join(busy, '.dlm', 'tick.lock'), { force: true });
+    }
   });
   test('已經有 git 的既有專案:init --existing 把 dlm 的檔 commit、.gitignore 補 .dlm/,不碰使用者 staged 的東西;沒 commit 的舊專案 doctor 指出、upgrade 補上', async () => {
     const dir = tempDir();

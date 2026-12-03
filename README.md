@@ -301,7 +301,7 @@ Docs: [`payload/docs/dlm/API.md`](payload/docs/dlm/API.md) (every endpoint and p
 
 ### 11. Background loop, halt and budget
 
-- **`dlm run --daemon`** (MCP: `dlm_start_loop`) runs a tick every 60 seconds: collect hand-ins → verify → merge → dispatch. `dlm run --stop` (`dlm_stop_loop`) lets the current tick finish first, so it never stops halfway through a merge.
+- **`dlm run --daemon`** (MCP: `dlm_start_loop`) runs a tick every 60 seconds: collect hand-ins → verify → merge → dispatch. `dlm run --stop` (`dlm_stop_loop`) lets the current tick finish first, so it never stops halfway through a merge. After `dlm upgrade`, the loop restarts itself on the new code before its next tick; no manual restart needed.
 - **`dlm halt`** stops dispatching and ends running workers (that doesn't count as a failure). Only you can `resume`.
 - **Budget:** `budget.daily_usd` (default $5; change it with `dlm settings --budget` or `dlm_set_settings`). Workers and the Critic report their cost; dlm stops dispatching when today's total reaches the limit. Runs on a dlm account (a subscription) don't count: the CLI's figure there is a list-price estimate of plan quota, not a charge, so it is shown separately as plan quota. Only API-key or custom-cmd runs count toward the limit.
 - **Infrastructure failures** (429, 5xx, timeouts) don't count as worker attempts. dlm backs off and retries, and halts after too many in a row.

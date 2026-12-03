@@ -11,7 +11,7 @@ import { LEGACY, finishMigration, lockForMigration, migrateProject, migrationBlo
 import { readEvents } from './ledger.mjs';
 import { RENDERED_NAMES, renderAll, renderedPaths, writeRendered } from './render.mjs';
 import { replay } from './state.mjs';
-import { DlmError, atomicWrite, listFiles, matchAny, readJson, run, runArgv, sha256, writeJson } from './util.mjs';
+import { DlmError, atomicWrite, listFiles, matchAny, readJson, run, runArgv, sha256, tryLock, writeJson } from './util.mjs';
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const MANIFEST = '.dlm-install.json';
@@ -176,14 +176,14 @@ function ensureIgnores(dir, extra = []) {
  * v4.7.3 real run: after installing dlm into an existing project (already in git), tools/, AGENTS.md and .claude/ were not in git; the full gate before merge, in a temp tree of main + branch,
  * ran node tools/dlm.mjs check and could not find dlm, so the dev leg was red every time and blocked after three.
  */
-export function commitDlmFiles(dir, message, { touched = [], profile = 'full', stack = DEFAULT_STACK } = {}) {
+export function commitDlmFiles(dir, message, { touched = [], profile = 'full', stack = DEFAULT_STACK, skip = new Set() } = {}) {
   if (!existsSync(join(dir, '.git'))) return null;
   const g = (args) => runArgv('git', args, { cwd: dir });
   const tracked = new Set(g(['ls-files', '-z']).stdout.split('\0').filter(Boolean));
   const relocated = readJson(join(dir, MANIFEST), {})?.relocated ?? {};
   const planned = [...applyRelocations(plannedFiles(null, { profile, stack }), relocated).map((f) => f.dest), MANIFEST, ...renderedPaths(dir), '.gitignore'];
   const paths = [...new Set([...touched, ...planned.filter((f) => existsSync(join(dir, f)) && !tracked.has(f))])]
-    .filter((f) => existsSync(join(dir, f)) || tracked.has(f));
+    .filter((f) => !skip.has(f) && (existsSync(join(dir, f)) || tracked.has(f)));
   if (!paths.length) return null;
   g(['add', '-A', '--', ...paths]);
   if (g(['diff', '--cached', '--quiet', '--', ...paths]).code === 0) return null;
@@ -331,12 +331,26 @@ export function upgrade(target, { dryRun = false, commit = true } = {}) {
 function finishUpgrade(dir, { actions, removals, profile, stack, commit, summary, legacy = null, prevSeeds = [] }) {
   write(dir, actions, removals, profile, stack, prevSeeds);
   // STATUS.md and the other generated files come from the old version's templates (dp's wording, for one);
-  // `dlm check` compares them with what this version renders and would fail until the next tick
-  if (existsSync(join(dir, 'dag.json'))) {
-    const dag = loadDag(dir);
-    const events = readEvents(dir);
-    writeRendered(dir, renderAll(dir, dag, replay(events, dag), events));
+  // `dlm check` compares them with what this version renders and would fail until the next tick.
+  // v4.13 real run: upgrading while the background loop was mid-tick committed the generated files the tick had just
+  // re-rendered (ledger seq 117) next to the ledger of the last tick commit (seq 115); every merge gate after that ran
+  // `dlm check` in main + branch and failed on it. So render and commit them together with the ledger, under tick.lock;
+  // when a tick holds the lock (a dp migration already holds it), leave both to that tick's own commit.
+  const release = legacy ? () => {} : tryLock(join(dir, '.dlm', 'tick.lock'));
+  const withState = !!release && existsSync(join(dir, 'dag.json'));
+  try {
+    if (withState) {
+      const dag = loadDag(dir);
+      const events = readEvents(dir);
+      writeRendered(dir, renderAll(dir, dag, replay(events, dag), events));
+    }
+    return commitUpgrade(dir, { profile, stack, commit, summary, legacy, withState, tickBusy: !release });
+  } finally {
+    if (release) release();
   }
+}
+
+function commitUpgrade(dir, { profile, stack, commit, summary, legacy, withState, tickBusy }) {
   const migrated = [];
   if (legacy) {
     migrated.push(...legacy.touched, ...finishMigration(dir));
@@ -348,6 +362,11 @@ function finishUpgrade(dir, { actions, removals, profile, stack, commit, summary
   }
   // Also commit the dlm files that are not yet in git (for projects installed into an existing project before 4.7.3, tools/ etc. were never committed; dlm doctor points here)
   const message = legacy ? `dlm upgrade ${summary.from} → ${summary.to} (rename dp → dlm)` : `dlm upgrade ${summary.from} → ${summary.to}`;
-  summary.commit = commit ? commitDlmFiles(dir, message, { touched: [...summary.update, ...summary.create, ...summary.remove, MANIFEST, ...renderedPaths(dir), ...migrated], profile, stack }) : null;
+  const state = withState ? ['ledger', 'dag.json', ...renderedPaths(dir)] : [];
+  const skip = new Set(withState ? [] : renderedPaths(dir));
+  summary.commit = commit ? commitDlmFiles(dir, message, { touched: [...summary.update, ...summary.create, ...summary.remove, MANIFEST, ...state, ...migrated], profile, stack, skip }) : null;
+  if (tickBusy) {
+    summary.note = [summary.note, '背景迴圈正在跑一輪 tick:STATUS.md 等產生檔留給那一輪自己 commit(跟帳本一起),背景迴圈下一輪會換成新版的程式'].filter(Boolean).join(';');
+  }
   return summary;
 }
