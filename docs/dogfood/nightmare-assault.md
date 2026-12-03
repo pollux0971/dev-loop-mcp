@@ -58,6 +58,7 @@ nightmare-assault 是一個既有的 Python 專案(LLM 驅動的文字恐怖遊�
 | F17 | I1 的 worker 發現 headless(`--no-llm`、seed 42)世界的致命規則不在 `horror_endings` 的清單裡、世界也沒有出口和關鍵線索,結局走不到;提了前置子節點 `horror-endings/v1.1`(改 I1 範圍外的檔)。dlm 建議「不加,在原範圍內完成」= 死路 | 會:整合點只擁有自己的腳本,找到的缺口一定在範圍外 | 4.13 修:範圍外的 prereq 建議 yes(還是要使用者批准);followup 照舊建議 no |
 | F18 | 使用者開了 L2(原話「照 AI 建議就好」),F17 那個範圍外的前置子節點還是停下來等他按;使用者也要求 Critic 要看得到之前的回答,防鬼打牆 | 會:整合點的缺口都在範圍外,L2 還是天天要人按 | 4.13 修:L2 有 Critic 時範圍外的 prereq 交 Critic(同一個節點只交一次,之後問使用者);每次叫 Critic 都附這個節點的回答紀錄(使用者原話、Critic 判決、指引、退回) |
 | F19 | `horror-endings/v1.1` 做完、自己的 3 個場景全綠,卻卡在驗收:worker 的提案沒寫 accept,dlm 抄了 I1 的 `accept.py docs/integration/i1.feature`,那是父節點的場景,子節點不准寫它的步驟,永遠過不了 | 會:提案沒寫 accept 的子節點都會 | 4.13 修:父節點的指令裡有父節點的 gherkin,就換成子節點的 gherkin;已經建好的節點不會自動改 |
+| F20 | I1 合併、請使用者試玩:說明只有一句「用 `scripts/run.py <套件>`」,這個專案沒有這個檔(dlm 在既有專案只裝 `accept.py`);worker 這棒只跑了測試,沒留下開程式的指令 | 會:既有的 Python 專案都沒有 run.py | 4.13 修:提示要有 `scripts/run.py` 才給;沒指令時直說,指到 README 和 report |
 
 ## 還沒解決
 

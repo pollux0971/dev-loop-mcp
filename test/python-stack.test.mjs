@@ -356,3 +356,24 @@ describe('review batch 1: fresh projects and stack-neutral payload', () => {
     assert.doesNotMatch(text, /stryker|mutation|vitest|cucumber|pytest/i);
   });
 });
+
+test('the hand-try hint names scripts/run.py only when the project has it; with nothing to show it says so', async () => {
+  const { tryCommands } = await import('../tools/lib/orchestrator.mjs');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const root = mkdtempSync(join(tmpdir(), 'dlm-try-'));
+  const ctx = {
+    root, dispatchDir: () => root,
+    config: { project: { stack: 'python' }, gates: { commands: { test: '.venv/bin/python -m pytest -q' } }, verify: { rerun_allow: ['.venv/bin/python'] } },
+  };
+  const d = { dispatch_id: 'd-0007', verify: { results: [] } };
+  const none = tryCommands(ctx, d);
+  assert.equal(none.length, 1);
+  assert.doesNotMatch(none[0], /scripts\/run\.py/, 'an existing project without run.py is not told to run it');
+  assert.match(none[0], /ledger\/dispatch\/d-0007\/report\.json/);
+  mkdirSync(join(root, 'scripts'));
+  writeFileSync(join(root, 'scripts', 'run.py'), '');
+  assert.match(tryCommands(ctx, d).join('\n'), /scripts\/run\.py/);
+  const ran = { ...d, verify: { results: [{ check: 'evidence', outcome: 'PASS', rerun: { cmd: '.venv/bin/python main.py --demo', exit: 0 } }] } };
+  assert.equal(tryCommands({ ...ctx, root: mkdtempSync(join(tmpdir(), 'dlm-try-')) }, ran)[0], '.venv/bin/python main.py --demo');
+});

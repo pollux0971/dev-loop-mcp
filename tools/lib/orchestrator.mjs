@@ -6,7 +6,7 @@ import { globalUsage, isAccountLimit, limitedUntil, logAccountEvent, pickAccount
 import { callAgent, criticConfigured, launchWorker, parseCost, workerConfigured } from './agents.mjs';
 import { acceptRoute, escalationRoute, spawnRecommendation, spawnRoute } from './autonomy.mjs';
 import { buildConfigPaths, depDirs, loadConfig } from './config.mjs';
-import { loadStack, stackRules } from './stack.mjs';
+import { loadStack, probe, stackRules } from './stack.mjs';
 import { capabilityOf, contractMajor, getNode, loadDag, saveDag, scopeContained, validateDag, withSpawn } from './dag.mjs';
 import { readScenarios } from './gherkin.mjs';
 import { applyApprovedProposals } from './intake.mjs';
@@ -797,7 +797,7 @@ function finalize(ctx, d, node) {
  * the real entry point. Then the stack's try_hint. Seen in review: a python project's E2E request had no command, and `python3 -m <pkg>`
  * from the root failed with "No module named".
  */
-function tryCommands(ctx, d) {
+export function tryCommands(ctx, d) {
   const cfg = ctx.config;
   let stack = null;
   try { stack = loadStack(cfg.project?.stack); } catch { /* none */ }
@@ -814,7 +814,11 @@ function tryCommands(ctx, d) {
     .map((x) => x.rerun.cmd)
     .filter((c) => rerunArgv(c, cfg.verify.rerun_allow).argv)
     .filter((c) => !runners.some((r) => c === r || c.startsWith(`${r} `)));
-  return [...new Set([...cmds.slice(0, 5), ...(stack?.try_hint ? [stack.try_hint] : [])])];
+  // v4.13 real run: an existing python project has no scripts/run.py (dlm only installs accept.py there), yet the hand try
+  // told the user to run it. The hint now needs its file; with nothing to show, say so instead of leaving the user guessing.
+  const hint = stack?.try_hint && (!stack.try_probe || probe(ctx.root, stack.try_probe)) ? [stack.try_hint] : [];
+  const out = [...new Set([...cmds.slice(0, 5), ...hint])];
+  return out.length ? out : [`這一棒沒有留下開程式的指令(只列 dlm 自己重跑過的);怎麼開程式看專案的 README,worker 的回報在 ledger/dispatch/${d.dispatch_id}/report.json`];
 }
 
 export async function processDone(ctx) {
