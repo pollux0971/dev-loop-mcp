@@ -219,19 +219,28 @@ export function scopeContained(child, parent) {
  * Lateral extension. prereq: the parent waits for the child to finish (the child inherits the parent's dependencies, and the parent gains an edge to the child).
  * followup: the child comes after the parent (the child depends on the parent). Returns a new dag (not modified in place).
  */
+// v4.13 real run: a spawn with no accept took the parent's command as is, `accept.py docs/integration/i1.feature`. The
+// child's work was green on its own gherkin, but that command checks the parent's scenarios, which the child may not
+// touch, so it could never pass. When the parent's command names the parent's gherkin, point it at the child's.
+function childAccept(parent, gherkin) {
+  if (!parent.accept) return parent.accept;
+  return parent.gherkin && parent.accept.includes(parent.gherkin) ? parent.accept.replaceAll(parent.gherkin, gherkin) : parent.accept;
+}
+
 export function withSpawn(dag, parentId, spec) {
   const parent = getNode(dag, parentId);
   if (!parent) throw new DlmError(`父節點 ${parentId} 不存在`);
   const next = structuredClone(dag);
   const p = getNode(next, parentId);
+  const gherkin = spec.gherkin ?? `features/${capabilityOf(spec.id)}/${spec.id.split('/').pop()}.feature`;
   const child = {
     id: spec.id,
     kind: 'phase',
     title: spec.title,
     intent: spec.intent,
     owns: spec.owns,
-    gherkin: spec.gherkin ?? `features/${capabilityOf(spec.id)}/${spec.id.split('/').pop()}.feature`,
-    accept: spec.accept ?? parent.accept,
+    gherkin,
+    accept: spec.accept ?? childAccept(parent, gherkin),
     ...(spec.standalone ? { standalone: spec.standalone } : {}),
     parent: parentId,
     relation: spec.relation,

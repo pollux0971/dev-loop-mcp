@@ -75,6 +75,15 @@ describe('DAG', () => {
     assert.ok(scopeContained(pre.child, dag.nodes[0]));
     assert.ok(!scopeContained({ owns: ['packages/b/**'] }, dag.nodes[0]));
   });
+  test('a spawn with no accept runs the parent command on its own gherkin, not the parent scenarios', () => {
+    const parent = { ...node('I1'), kind: 'integration', gherkin: 'docs/integration/i1.feature', accept: 'py scripts/accept.py docs/integration/i1.feature' };
+    const spec = { id: 'x/v1.1', title: 't', intent: 'i', owns: ['core/x.py'], relation: 'prereq' };
+    const { child } = withSpawn({ version: 1, nodes: [parent] }, 'I1', spec);
+    assert.equal(child.accept, 'py scripts/accept.py features/x/v1.1.feature');
+    assert.equal(withSpawn({ version: 1, nodes: [parent] }, 'I1', { ...spec, accept: 'own cmd' }).child.accept, 'own cmd', 'its own accept wins');
+    const plain = { ...parent, accept: 'node --test' };
+    assert.equal(withSpawn({ version: 1, nodes: [plain] }, 'I1', spec).child.accept, 'node --test', 'a command without the gherkin is kept');
+  });
 });
 
 describe('ledger', () => {
