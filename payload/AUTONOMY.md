@@ -17,7 +17,7 @@ worker 在沒有 .git 的副本裡施工,但程式以你的身分在這台電腦
 - 新的頂層功能、新版本(vN)、任何 `dlm intake` 提案
 - 契約 major 變更、規則層(AGENTS.md / AUTONOMY.md / prompts / skills)變更
 - 預算上限與自治等級本身
-- 整合點的 `@e2e` 試用確認(未確認只擋發佈,不擋開發)
+- 整合點的 `@e2e` 試用確認(沒確認前,依賴它的下一版不開工;`integration.gate_next_version` 設 false 就不擋)
 - `resume`(停機後恢復)
 
 每個決定都記在 ledger,附你的原話(Front 轉達時沒附原話,也會記下來)。`DECISIONS.md` 看得到。
