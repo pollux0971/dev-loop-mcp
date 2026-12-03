@@ -60,4 +60,6 @@ nightmare-assault 是一個既有的 Python 專案(LLM 驅動的文字恐怖遊�
 | O2 | 兩套流程:專案的 `FEATURE.md` phase 表是它的「唯一狀態來源」,dlm 的是 dag + 事件帳 | 專案這邊處理:新工作的狀態由 dlm 管,phase 表留著當歷史(使用者 2026-12-02 同意) |
 | O3 | 專案的規則禁止 `git reset --hard`、`git clean -fd`;dlm 退回一棒時會在**自己的** worktree 裡用這兩個 | 不改 dlm(只動 dlm 自己的 worktree,不碰使用者的工作區);在專案的規則裡寫明這個例外 |
 | O4 | 專案的分支命名(`feature/<能力>-phase-N`)與合併訊息格式(`verify: pass`),跟 dlm 的(`dlm/<節點>`、`dlm: accept ...`)不同 | 專案這邊處理:dlm 管的工作照 dlm 的格式 |
+| O6 | 下一版的節點一律等上一版的整合點(intake 自動加依賴):v1 是一條鏈時,v2 的 5 條平行線也要等 v1 全部做完、使用者試玩完才開始。parallel 設多大都用不到 | 先記著;之後看要不要讓「不碰上一版檔案」的節點先開工(要使用者決定) |
+| O7 | 一次提一整版時,節點 intent 超過 300 字只說「長度 > 300」。實作細節沒地方放,只好塞進 gherkin 的 Feature 說明 | 先記著;看要不要給節點一個放實作備註的欄位 |
 | O5 | 複本也會被 `dlm init` 自動登記進這台電腦的專案清單 | 用完 `dlm project remove`;之後看要不要給 init 一個不登記的選項 |
