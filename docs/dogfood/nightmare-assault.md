@@ -51,6 +51,7 @@ nightmare-assault 是一個既有的 Python 專案(LLM 驅動的文字恐怖遊�
 | F9 | `dlm setup` 裝 `scripts/accept.py` 時改了 `.dlm-install.json` 卻沒 commit,doctor 說 tick 會拒絕執行 | 會 | 4.13 修(`9d8607f`) |
 | F10 | 在專案裡跑專案自己的 `tools/dlm.mjs upgrade`:ENOENT 堆疊(README 也寫成「在專案裡跑 `dlm upgrade`」) | 會 | 4.13 修(`8af9586`) |
 | F11 | 每一棒只要跑了專案的測試就被退回:測試寫出 `dev/reports/degraded-witness/*.jsonl` 和一個 symlink,缺設定檔時還自動產生 `config/config.json`,全都在專案的 `.gitignore` 裡。characterize 棒 2 次、test 棒 3 次全是這個原因,之後卡住等使用者 | 會:測試報告、log、快取 | 4.13 修:被專案 ignore、不在 allowed_paths 的檔留在副本,不算越界 |
+| F12 | characterize 棒把節點要改掉的舊行為也釘住了(測試名字就叫 `..._yet`、`..._today`,例如「未知的模式不會被拒絕」)。實作棒做完後兩邊不可能同時綠,回報「測試寫錯」;收件匣建議「退回測試棒」,但測試棒不准改 characterize 測試,退回也只會再卡 | 會:只要節點改的是既有行為 | 4.13 修:characterize 棒不釘規格要改掉的行為;test-fix 棒可以改 findings 指出的那幾條 characterize 測試 |
 
 ## 還沒解決
 

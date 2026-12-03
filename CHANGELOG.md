@@ -34,6 +34,10 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   - `scripts/accept.py` 只把 `test_*.py` / `*_test.py` 交給 pytest:`conftest.py` 與共用的步驟模組不再被當成測試檔(以前會被多 import 一次)。
   - setup 裝 `scripts/accept.py` 時連 `.dlm-install.json` 一起 commit(實跑:漏了它,工作區不乾淨,tick 會拒絕執行)。
   - 技術棧可以在 `stack.json` 的 `ships` 列出要跟 dlm 一起裝的範本檔(python:`scripts/accept.py`,裝在 `tools/stacks/python/template/`)。
+- **characterize 測試不再跟節點的目標打架**(實跑:characterize 棒把節點要改掉的舊行為也釘住了,例如「未知的模式不會被拒絕」;實作棒不可能同時綠,
+  而收件匣建議的「退回測試棒」也沒用,因為測試棒改不了 characterize 測試,只會再卡一次):
+  - characterize 棒不釘節點的 objective 或 gherkin 明說要改掉的行為,改在 `ticket_problems` 列「將改變:…」。
+  - 退回後的 test-fix 棒可以改 characterize 測試,但只准改 findings 指出、而且規格明說要改掉的那幾條(改成釘新行為或刪掉);其他棒照舊不准碰,實作棒照舊要讓它們全綠。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
   端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。

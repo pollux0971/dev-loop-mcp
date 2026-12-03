@@ -924,7 +924,9 @@ export function buildEnvelope(ctx, node, cand, { dispatchId, branch, base }) {
   const green = node.accept ? [{ cmd: node.accept, expect_exit: 0 }] : [];
   // v4.5: tests written by the characterize leg can be changed only by that leg; no later leg may touch them, and the dev leg must also keep them green (existing behavior not broken)
   const ch = characterizes(node) ? node.characterize : null;
-  if (ch && cand.leg !== 'characterize') forbidden.push(...ch.tests);
+  // v4.13: the test-fix leg may also correct characterize tests that pin behavior this node is meant to change
+  // (seen in a real run: the dev leg could not satisfy both, and a test-fix leg that could not edit them made "reopen" a dead end)
+  if (ch && !['characterize', 'test-fix'].includes(cand.leg)) forbidden.push(...ch.tests);
   if (ch && !['characterize', 'test', 'test-fix'].includes(cand.leg)) green.push({ cmd: ch.cmd, expect_exit: 0 });
   switch (cand.leg) {
     case 'characterize':
@@ -934,7 +936,8 @@ export function buildEnvelope(ctx, node, cand, { dispatchId, branch, base }) {
       acceptance = [{ cmd: ch.cmd, expect_exit: 0 }];
       doneWhen = `為既有程式(${ch.targets.slice(0, 8).join(', ')}${ch.targets.length > 8 ? ' …' : ''})的現有行為寫測試,在現在的程式上全綠;`
         + '只寫 allowed_paths 裡的測試檔,沒改任何原始碼、沒改 gherkin。測的是「現在實際怎麼做」,不是「應該怎麼做」;'
-        + '看起來像 bug 的行為也照實釘住,在 report 的 ticket_problems 列出來';
+        + '看起來像 bug 的行為也照實釘住,在 report 的 ticket_problems 列出來。'
+        + '但這個節點的 objective 或 gherkin 明說要改掉的行為不要釘(釘了之後實作棒不可能同時綠),在 ticket_problems 列出「將改變:…」';
       break;
     case 'test':
       allowed = [...testGlobs(node, cfg), ...steps];
@@ -943,7 +946,7 @@ export function buildEnvelope(ctx, node, cand, { dispatchId, branch, base }) {
       doneWhen = '依 gherkin 寫好步驟定義與單元測試,跑起來是紅的(實作還不存在);沒改任何實作檔、沒改 gherkin';
       break;
     case 'test-fix':
-      allowed = [...testGlobs(node, cfg), ...steps];
+      allowed = [...testGlobs(node, cfg), ...steps, ...(ch ? ch.tests : [])];
       if (node.gherkin) forbidden.push(node.gherkin);
       // The content from when the dev leg got stuck has been sent back, so the implementation still does not exist and the fixed tests should still be red.
       // v4.7.3: integration points are an exception. What they wire up is mostly already on main (done by capability nodes), so the fixed tests are often green, and requiring red would make this leg never pass
@@ -951,6 +954,7 @@ export function buildEnvelope(ctx, node, cand, { dispatchId, branch, base }) {
       acceptance = node.accept && node.kind !== 'integration' ? [{ cmd: node.accept, expect_exit: -1 }] : [];
       doneWhen = '只修正 findings 指出的測試或步驟定義錯誤,讓測試忠實反映規格(gherkin,以及 findings 引用的節點規格);不改任何實作檔、不改 gherkin。'
         + (node.kind === 'integration' ? '整合點的實作可能已經存在,修好的測試是綠的也沒關係,下一棒會驗。' : '')
+        + (ch ? `characterize 測試(${ch.tests.join(', ')})只准改 findings 指出、而且 objective 或 gherkin 明說要改掉的那幾條:改成釘新行為或刪掉;其他釘住的現有行為一條都不准動。` : '')
         + '如果你判斷測試其實沒錯,不要改,回報 kind=blocked 並說明理由';
       break;
     default:

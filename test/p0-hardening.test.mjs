@@ -286,6 +286,27 @@ describe('#7 gate 定義檔與 agent 設定受保護', () => {
     assert.match(integ.done_when, /整合點的實作可能已經存在/);
   });
 
+  test('characterize tests: only the characterize and test-fix legs may change them; characterize skips what the node changes', () => {
+    const proj = makeProject();
+    const ctx = new Ctx(proj);
+    const opts = { dispatchId: 'd-x', branch: 'dlm/x', base: 'HEAD' };
+    const ch = { targets: ['src/app.ts'], tests: ['src/app.characterize.test.ts'], cmd: 'node --test src/app.characterize.test.ts' };
+    const n = { ...node('calc/v1'), accept: 'node --test packages/calc', characterize: ch };
+    const pin = buildEnvelope(ctx, n, { leg: 'characterize', attempt: 1 }, opts);
+    assert.match(pin.done_when, /objective/);
+    assert.match(pin.done_when, /不要釘/);
+    const t = buildEnvelope(ctx, n, { leg: 'test', attempt: 1 }, opts);
+    assert.ok(t.forbidden_paths.includes(ch.tests[0]), 'the test leg still may not touch them');
+    // seen in a real run: the dev leg found characterize tests pinning the very behavior the node replaces; the test-fix leg could not edit them, so "reopen" could never succeed
+    const fix = buildEnvelope(ctx, n, { leg: 'test-fix', attempt: 1 }, opts);
+    assert.ok(fix.allowed_paths.includes(ch.tests[0]));
+    assert.ok(!fix.forbidden_paths.includes(ch.tests[0]));
+    assert.match(fix.done_when, /characterize/);
+    const dev = buildEnvelope(ctx, n, { leg: 'dev', attempt: 1 }, opts);
+    assert.ok(dev.forbidden_paths.includes(ch.tests[0]));
+    assert.ok(dev.acceptance.some((a) => a.cmd === ch.cmd && a.expect_exit === 0));
+  });
+
   test('worker 改了 package.json → 退回,而且 dlm 沒在那棵樹上執行任何指令', async () => {
     const proj = makeProject({ mode: 'pkg' });
     addNode(proj, { ...CALC, owns: ['**'] }, CALC_GHERKIN);
