@@ -159,7 +159,7 @@ function numFlag(flags, key, { min = -Infinity, max = Infinity, integer = false,
 }
 
 function summaryLine(s) {
-  return `完成 ${s.counts.done}/${s.counts.nodes} · 進行 ${s.in_progress.length} · 審核 ${s.review.length} · 可派 ${s.dispatchable.length} · 卡住 ${s.blocked.length} · 待你 ${s.awaiting_user.decisions.length + s.awaiting_user.e2e.length} · $${s.budget.today_usd}`;
+  return `完成 ${s.counts.done}/${s.counts.nodes} · 進行 ${s.in_progress.length} · 審核 ${s.review.length} · 可派 ${s.dispatchable.length} · 卡住 ${s.blocked.length} · 待你 ${s.awaiting_user.decisions.length + s.awaiting_user.e2e.length} · $${s.budget.today_usd}${s.budget.quota_usd ? ` · 月費額度 $${s.budget.quota_usd}(估)` : ''}`;
 }
 
 /** One line telling the user what to do next, from the same snapshot status prints. Null when there is nothing to add. */

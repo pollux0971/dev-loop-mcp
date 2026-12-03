@@ -64,6 +64,9 @@ export function inboxData(root, { markSeen = false } = {}) {
   }));
   const e2e = pendingE2e(state).map((n) => ({ id: n.id, intent: getNode(dag, n.id)?.intent ?? '', scenarios: n.e2e.scenarios, try: n.e2e.try ?? [] }));
   const since = events.filter((e) => e.seq > state.lastInboxSeq);
+  // v4.13: a cost on a dlm account (subscription login) is plan quota, not money; older worker costs name the account only on their dispatch
+  const accountOf = (e) => e.account ?? state.dispatches.get(e.dispatch_id)?.account ?? null;
+  const sinceCost = since.filter((e) => e.type === 'cost');
   const count = (t, f = () => true) => since.filter((e) => e.type === t && f(e)).length;
   const result = {
     halted: state.halted ? { reason: state.halted.reason } : null,
@@ -74,10 +77,11 @@ export function inboxData(root, { markSeen = false } = {}) {
       accepted: count('accept'), rejected: count('reject'),
       verifier_fails: since.filter((e) => e.type === 'verify').reduce((n, e) => n + e.results.filter((r) => r.outcome === 'FAIL').length, 0),
       critic: count('critic'), nodes_added: count('node_added'), worker_failed: count('worker_failed'),
-      usd: Math.round(since.filter((e) => e.type === 'cost').reduce((n, e) => n + e.usd, 0) * 100) / 100,
+      usd: Math.round(sinceCost.filter((e) => !accountOf(e)).reduce((n, e) => n + e.usd, 0) * 100) / 100,
+      quota_usd: Math.round(sinceCost.filter((e) => accountOf(e)).reduce((n, e) => n + e.usd, 0) * 100) / 100,
     },
     counts: { done: snap.counts.done, nodes: snap.counts.nodes, in_progress: snap.in_progress.length, review: snap.review.length, dispatchable: snap.dispatchable.length, blocked: snap.blocked.length },
-    budget: { today_usd: snap.budget.today_usd, daily_usd: snap.budget.daily_usd },
+    budget: { today_usd: snap.budget.today_usd, quota_usd: snap.budget.quota_usd, daily_usd: snap.budget.daily_usd },
     warnings: snap.warnings,
     // v4.13: an existing project's baseline that will make every merge red (blind / timeout / missing / changed), see baselineProblems
     baseline: baselineProblems(root, config),
@@ -108,8 +112,8 @@ export function renderInbox(root, { markSeen = true } = {}) {
   const c = d.counts;
   out.push('');
   out.push(s.to_seq < s.from_seq ? '【上次看之後 · 沒有新的事】' : `【上次看之後 · ledger #${s.from_seq}–#${s.to_seq}】`);
-  out.push(`合併 ${s.accepted} · 退回 ${s.rejected} · Verifier 否決 ${s.verifier_fails} 項 · Critic ${s.critic} 次 · 新節點 ${s.nodes_added} · 失敗 ${s.worker_failed} · 花費 $${s.usd.toFixed(2)}`);
-  out.push(`完成 ${c.done}/${c.nodes} · 進行中 ${c.in_progress} · 審核中 ${c.review} · 可派 ${c.dispatchable} · 卡住 ${c.blocked} · 今日 $${d.budget.today_usd}/${d.budget.daily_usd}`);
+  out.push(`合併 ${s.accepted} · 退回 ${s.rejected} · Verifier 否決 ${s.verifier_fails} 項 · Critic ${s.critic} 次 · 新節點 ${s.nodes_added} · 失敗 ${s.worker_failed} · 花費 $${s.usd.toFixed(2)}${s.quota_usd ? ` · 月費額度 $${s.quota_usd.toFixed(2)}(估)` : ''}`);
+  out.push(`完成 ${c.done}/${c.nodes} · 進行中 ${c.in_progress} · 審核中 ${c.review} · 可派 ${c.dispatchable} · 卡住 ${c.blocked} · 今日 $${d.budget.today_usd}/${d.budget.daily_usd}${d.budget.quota_usd ? ` · 月費額度 $${d.budget.quota_usd}(估,不算預算)` : ''}`);
   for (const w of d.warnings) out.push(`⚠ ${w}`);
   out.push('');
   out.push('【要看細節,說 ref 或節點 id】');

@@ -338,7 +338,7 @@ async function harvestOne(ctx, d) {
   }
   const logText = readWorkerLog(d);
   const usd = parseCost(logText);
-  if (usd !== null) ctx.append('orchestrator', 'cost', { dispatch_id: d.dispatch_id, usd, role: 'worker' });
+  if (usd !== null) ctx.append('orchestrator', 'cost', { dispatch_id: d.dispatch_id, usd, role: 'worker', ...(d.account ? { account: d.account } : {}) });
   if (!existsSync(reportPath)) {
     saveLogTail(ctx, d);
     resetAttempt(ctx, d);

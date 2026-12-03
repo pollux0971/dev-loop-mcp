@@ -43,6 +43,10 @@ v1(1.0 – 1.11.0)的紀錄在 4.0.0 以前的 `docs/reference/v1/CHANGELOG-v1.m
   規劃頁的提案卡片也直接有按鈕。只收這台電腦、這次開的頁面(127.0.0.1、token),只收現在還開著的決定和它自己的選項。
 - **主控台的資訊少一點**:提案的每個節點收成一行(id、標題、依賴),點了才展開說明與檔案;owns 與 characterize 要釘的檔合成一排(📌 = 先釘住);
   多個 gherkin 檔收成一行「N 個 gherkin 檔 · 共 M 個場景」;既有專案那條只剩一行,測試指令與基線點了才看;提案帶新路線圖時,右邊舊的說明標明「批准後會換」。
+- **月費方案的額度不算進每日預算**(實跑:用 Claude 訂閱帳號跑了半天,CLI 回報的照 API 價估算到 $13,照這樣下午就會到 $30 上限停工,但其實一毛錢都沒花):
+  用 dlm 帳號(`dlm account login` 登入的訂閱方案;派工時會清掉 `ANTHROPIC_API_KEY`)跑的 worker 與 Critic,花費另外記成「月費額度(估)」,
+  不算進 `budget.daily_usd`;沒用帳號(API key、自己寫的 cmd)的照舊算。`dlm status`、收件匣、主控台、hub 兩個數字分開顯示,
+  `status --json` 的 `budget` 多了 `quota_usd`。worker 的 cost 事件現在也記 `account`;以前的帳本從那一棒的 dispatch 找帳號,舊紀錄一樣分得開。
 - **量過,不用改**:3800 個檔的專案,每一棒的複製、比對、`.venv` 指紋加起來不到 1 秒(595 MB 的 `.venv` 指紋 0.06 秒)。花時間的是專案自己的測試(這個專案 8 分鐘)。
 - **Verifier / Critic 可以用 OpenAI 相容端點的模型**:新指令 `node tools/openai-chat.mjs [--profile 名字]`(stdin 進 prompt、stdout 出回答),接在 `agents.verifier.cmd`。
   端點、模型、金鑰放在這台電腦的 `~/.config/dlm/openai.json`(或 `$DLM_OPENAI_CONFIG`),不進專案的設定。用串流收回覆;收到一半、沒有文字、HTTP 錯誤都 exit 1(算 ABSTAIN),錯誤訊息不帶金鑰。

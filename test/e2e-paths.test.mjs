@@ -6,6 +6,8 @@ import { loadDag, getNode } from '../tools/lib/dag.mjs';
 import { decide } from '../tools/lib/inbox.mjs';
 import { append, readEvents } from '../tools/lib/ledger.mjs';
 import { Ctx, commitState, harvest, tick } from '../tools/lib/orchestrator.mjs';
+import { status as snapshot } from '../tools/lib/ops.mjs';
+import { replay } from '../tools/lib/state.mjs';
 import { readJson, writeJson } from '../tools/lib/util.mjs';
 import {
   CALC, CALC_GHERKIN, REPO, addNode, cleanup, makeProject, setWorkerMode, sh, stateOf, tempDir, tickUntil, waitWorkers,
@@ -145,6 +147,35 @@ test('預算:今天花費到頂就不派工', async () => {
   append(proj, 'orchestrator', 'cost', { dispatch_id: 'x', usd: 9, role: 'worker' });
   await tick(proj);
   assert.equal(readEvents(proj).filter((e) => e.type === 'dispatch').length, 0);
+});
+
+test('budget: a subscription account only uses plan quota, so its estimated cost does not stop dispatching', async () => {
+  const proj = makeProject();
+  addNode(proj, CALC, CALC_GHERKIN);
+  // the Critic on a dlm account, and an API-key worker run: only the second counts toward daily_usd (5)
+  append(proj, 'orchestrator', 'cost', { dispatch_id: 'x', usd: 9, role: 'critic', account: 'max-a' });
+  append(proj, 'orchestrator', 'cost', { dispatch_id: 'y', usd: 1.5, role: 'worker' });
+  const snap = snapshot(proj);
+  assert.deepEqual(
+    [snap.budget.today_usd, snap.budget.quota_usd, snap.budget.exceeded],
+    [1.5, 9, false],
+  );
+  await tick(proj);
+  assert.equal(readEvents(proj).filter((e) => e.type === 'dispatch').length, 1);
+});
+
+test('budget: a worker cost without an account field takes the account from its dispatch (older ledgers)', () => {
+  const ts = new Date().toISOString();
+  const events = [
+    { seq: 1, ts, type: 'dispatch', dispatch_id: 'd1', node_id: 'n', leg: 'test', attempt: 1, account: 'max-a' },
+    { seq: 2, ts, type: 'cost', dispatch_id: 'd1', usd: 4, role: 'worker' },
+    { seq: 3, ts, type: 'dispatch', dispatch_id: 'd2', node_id: 'n', leg: 'dev', attempt: 1 },
+    { seq: 4, ts, type: 'cost', dispatch_id: 'd2', usd: 2, role: 'worker' },
+  ];
+  const s = replay(events, { nodes: [{ id: 'n' }] });
+  const day = ts.slice(0, 10);
+  assert.equal(s.costsByDay.get(day), 2);
+  assert.equal(s.quotaByDay.get(day), 4);
 });
 
 test('Critic(L2):strict 節點交 Critic;Critic 看不到 worker 敘述;PASS 就合併', async () => {

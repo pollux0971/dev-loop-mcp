@@ -123,6 +123,7 @@ export function computeSnapshot({ root, config, dag, state, behind = () => 0 }) 
   const unmerged = [...state.dispatches.values()].filter((d) => d.state === 'done').length
     + [...state.decisions.values()].filter((r) => r.request?.ref.startsWith('accept:') && !r.answer).length;
   const today = state.costsByDay.get(todayUtc()) ?? 0;
+  const quotaToday = state.quotaByDay?.get(todayUtc()) ?? 0;
 
   return {
     generated_at: nowIso(),
@@ -145,7 +146,10 @@ export function computeSnapshot({ root, config, dag, state, behind = () => 0 }) 
       unmerged,
     },
     caps: config.caps,
-    budget: { today_usd: Math.round(today * 100) / 100, daily_usd: config.budget.daily_usd, exceeded: today >= config.budget.daily_usd },
+    budget: {
+      today_usd: Math.round(today * 100) / 100, quota_usd: Math.round(quotaToday * 100) / 100,
+      daily_usd: config.budget.daily_usd, exceeded: today >= config.budget.daily_usd,
+    },
     autonomy: config.autonomy.level,
     warnings,
   };

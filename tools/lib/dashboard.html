@@ -604,8 +604,8 @@ function topbar(n){
     span('lbl', 'ROLES'), el('div', { cls:'lamps' }, lamps),
     el('div', { cls:'costbar' }, [
       span('amt', '節點 ' + money(n.cost_usd) + ' · 全部 ' + money(data.cost.total_usd)),
-      el('span', { cls:'track', title:'今天 ' + money(b.today_usd) + ' / 每日上限 ' + money(b.daily_usd) }, [el('span', { cls:'fill' + (pct > 80 ? ' warn' : ''), style:'display:block;width:' + Math.max(2, pct) + '%' })]),
-      span('cap', '今天 ' + money(b.today_usd) + ' / ' + money(b.daily_usd))
+      el('span', { cls:'track', title:'今天 ' + money(b.today_usd) + ' / 每日上限 ' + money(b.daily_usd) + '(用 dlm 帳號跑的是月費額度,只是照 API 價估算,不算進上限)' }, [el('span', { cls:'fill' + (pct > 80 ? ' warn' : ''), style:'display:block;width:' + Math.max(2, pct) + '%' })]),
+      span('cap', '今天 ' + money(b.today_usd) + ' / ' + money(b.daily_usd) + (b.quota_usd ? ' · 月費額度 ' + money(b.quota_usd) + '(估)' : ''))
     ])
   ]);
 }
@@ -1180,10 +1180,10 @@ function renderTimeline(main){
 
 /* ── Cost page ─────────────────────────────── */
 function renderCost(main){
-  var wrap = pageShell(main, '花費', 'cost events', '每一筆都是帳本裡的 cost 事件(worker 與 Critic;Verifier 小模型沒記帳)。');
+  var wrap = pageShell(main, '花費', 'cost events', '每一筆都是帳本裡的 cost 事件(worker 與 Critic;Verifier 小模型沒記帳)。用 dlm 帳號(月費方案)跑的是 CLI 照 API 價估的額度,不是實際被收的錢,不算進每日上限。');
   var b = data.budget || {};
   wrap.appendChild(el('div', { cls:'kpis' }, [
-    ['總花費', money(data.cost.total_usd)], ['今天', money(b.today_usd)], ['每日上限', money(b.daily_usd)], ['完成節點', data.counts.done + ' / ' + data.counts.nodes],
+    ['總花費', money(data.cost.total_usd)], ['今天', money(b.today_usd)], ['今天月費額度(估)', money(b.quota_usd || 0)], ['每日上限', money(b.daily_usd)], ['完成節點', data.counts.done + ' / ' + data.counts.nodes],
     ['平均每節點', money(data.counts.done ? data.cost.total_usd / data.counts.done : 0)]
   ].map(function(k){ return el('div', { cls:'kpi' }, [span('', k[0]), el('b', { text:k[1] })]); })));
   function bars(title, obj){

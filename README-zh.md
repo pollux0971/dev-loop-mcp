@@ -303,7 +303,7 @@ hub 每個專案一張卡:進度、哪個 worker 在哪個節點哪一棒用哪�
 
 - **`dlm run --daemon`**(MCP:`dlm_start_loop`)每 60 秒跑一輪:收件 → 驗證 → 合併 → 派工。`dlm run --stop`(`dlm_stop_loop`)會等這一輪做完才停,不會合併到一半被砍。
 - **`dlm halt`** 不再派工,並終止還在跑的 worker(不算失敗)。只有你能 `resume`。
-- **預算:** `budget.daily_usd`(預設 $5;用 `dlm settings --budget` 或 `dlm_set_settings` 改)。worker 和 Critic 回報花費,今天的總額到上限就不再派工。用訂閱方案時,這些數字是 CLI 回報的金額,不是實際被收的錢。
+- **預算:** `budget.daily_usd`(預設 $5;用 `dlm settings --budget` 或 `dlm_set_settings` 改)。worker 和 Critic 回報花費,今天的總額到上限就不再派工。用 dlm 帳號(訂閱方案)跑的不算:CLI 回報的只是照 API 價估的額度,不是實際被收的錢,另外顯示成「月費額度(估)」;只有 API key 或自己寫的 cmd 跑的才算進上限。
 - **基礎設施失敗**(429、5xx、逾時)不算 worker 的嘗試次數。dlm 會退避重派,連續太多次就停機。
 - **通知:** `notify.cmd` 在有新的事等你時執行你的指令。
 
@@ -408,7 +408,7 @@ node tools/dlm.mjs hub                 # 所有專案;點一個進它的主控�
 | 欄位 | 預設 | 意思 |
 |---|---|---|
 | `autonomy.level` | `1` | L0 / L1 / L2(見上面) |
-| `budget.daily_usd` | `5` | 今天花到這麼多就不再派工 |
+| `budget.daily_usd` | `5` | 今天花到這麼多就不再派工(dlm 帳號的月費額度不算) |
 | `caps.parallel` | `3` | 這個專案同時幾個 worker |
 | `caps.attempts` | `3` | 每一棒最多試幾次,超過就封鎖節點 |
 | `caps.lease_minutes` | `90` | worker 最多跑多久 |

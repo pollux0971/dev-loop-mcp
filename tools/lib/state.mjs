@@ -40,7 +40,8 @@ export function replay(events, dag) {
   const nodes = new Map(dag.nodes.map((n) => [n.id, freshNode(n.id)]));
   const dispatches = new Map();
   const decisions = new Map();
-  const costsByDay = new Map();
+  const costsByDay = new Map(); // money: runs without a dlm account (an API key, or a custom cmd)
+  const quotaByDay = new Map(); // v4.13: runs on a dlm account (a subscription login); the CLI's figure is a list-price estimate, not a charge
   let halted = null;
   let lastInboxSeq = 0;
   let infraStreak = 0; // Consecutive infrastructure failures across the whole system (they happen together when a shared account is rate-limited)
@@ -230,7 +231,10 @@ export function replay(events, dag) {
         break;
       case 'cost': {
         const day = ev.ts.slice(0, 10);
-        costsByDay.set(day, (costsByDay.get(day) ?? 0) + ev.usd);
+        // worker cost events before 4.13 carry no account; the dispatch they belong to does
+        const onAccount = ev.account ?? d?.account ?? null;
+        const into = onAccount ? quotaByDay : costsByDay;
+        into.set(day, (into.get(day) ?? 0) + ev.usd);
         break;
       }
       case 'halt':
@@ -252,6 +256,7 @@ export function replay(events, dag) {
     dispatches,
     decisions,
     costsByDay,
+    quotaByDay,
     halted,
     lastInboxSeq,
     infraStreak,

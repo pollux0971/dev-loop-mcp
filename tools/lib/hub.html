@@ -145,7 +145,7 @@ function header(){
     el('div', { cls:'brand' }, [el('div', { cls:'logo', text:'dlm' }), el('div', {}, [el('b', { text:'dlm hub' }), el('br'), el('span', { text:'v' + (data.version || '') + ' · 這台電腦的所有專案' })])]),
     el('div', { cls:'kpis' }, [
       k('專案', t.projects), k('迴圈在跑', t.loops_running, t.loops_running ? 'ok' : ''), k('施工中', t.workers), k('審核中', t.review),
-      k('等你', t.awaiting_user, t.awaiting_user ? 'warn' : ''), k('卡住', t.blocked, t.blocked ? 'bad' : ''), k('節點完成', t.done + '/' + t.nodes), k('今天', money(t.today_usd))
+      k('等你', t.awaiting_user, t.awaiting_user ? 'warn' : ''), k('卡住', t.blocked, t.blocked ? 'bad' : ''), k('節點完成', t.done + '/' + t.nodes), k('今天', money(t.today_usd)), k('月費額度(估)', money(t.quota_usd || 0))
     ]),
     el('button', { cls:'btn', text: ui.notify ? '通知:開' : '開啟通知', onclick:function(){
       if (!window.Notification) { ui.msg = { ok:false, text:'這個瀏覽器不支援通知' }; render(); return; }
@@ -194,7 +194,7 @@ function card(p){
       p.halted ? el('span', { cls:'pill halt', text:'停機中' }) : null,
       el('span', { cls:'pill' + (running ? ' run' : ''), text: running ? (p.loop.stopping ? '迴圈結束中' : '迴圈執行中') : '迴圈沒跑' }),
       waiting ? el('span', { cls:'pill attn', text:'等你 ' + waiting + ' 件' }) : null,
-      el('span', { cls:'pill', text:'今天 ' + money(p.budget.today_usd) + ' / ' + money(p.budget.daily_usd) })
+      el('span', { cls:'pill', text:'今天 ' + money(p.budget.today_usd) + ' / ' + money(p.budget.daily_usd) + (p.budget.quota_usd ? ' · 額度 ' + money(p.budget.quota_usd) : '') })
     ]),
     p.halted ? el('div', { cls:'err', text:String(p.halted) }) : null,
     el('div', {}, [el('div', { cls:'prog' }, [el('span', { text:'完成 ' + p.counts.done + ' / ' + p.counts.nodes }), el('span', { text:ago(p.last_event_ts) })]), el('div', { cls:'bar' }, [el('i', { style:'width:' + pct + '%' })])]),

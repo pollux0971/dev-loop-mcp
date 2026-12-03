@@ -61,7 +61,7 @@ v4.0 的嚴格模式(`auth.mode: signed` 要求原話對得上簽章、`front.gu
 - 整個 tick 在 `.dlm/tick.lock` 裡;背景迴圈用 `.dlm/run.lock`。
 - 施工事件只有 orchestrator 能寫,`verify` 只有 verifier,使用者解封只有 user;`dlm decide` 沒有 `--as`。
 - 給 Front 看的 worker / 模型 / git 文字一律包在 `<untrusted>` 圍欄裡。
-- 預算:`budget.daily_usd` 到頂就停止派工(能從 agent 輸出解析到花費時)。
+- 預算:`budget.daily_usd` 到頂就停止派工(能從 agent 輸出解析到花費時)。用 dlm 帳號(訂閱方案)跑的是月費額度,不算進預算。
 
 ## MCP 與 hub(v4.7)
 

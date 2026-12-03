@@ -303,7 +303,7 @@ Docs: [`payload/docs/dlm/API.md`](payload/docs/dlm/API.md) (every endpoint and p
 
 - **`dlm run --daemon`** (MCP: `dlm_start_loop`) runs a tick every 60 seconds: collect hand-ins → verify → merge → dispatch. `dlm run --stop` (`dlm_stop_loop`) lets the current tick finish first, so it never stops halfway through a merge.
 - **`dlm halt`** stops dispatching and ends running workers (that doesn't count as a failure). Only you can `resume`.
-- **Budget:** `budget.daily_usd` (default $5; change it with `dlm settings --budget` or `dlm_set_settings`). Workers and the Critic report their cost; dlm stops dispatching when today's total reaches the limit. On a subscription, these numbers are what the CLI reports, not what you're billed.
+- **Budget:** `budget.daily_usd` (default $5; change it with `dlm settings --budget` or `dlm_set_settings`). Workers and the Critic report their cost; dlm stops dispatching when today's total reaches the limit. Runs on a dlm account (a subscription) don't count: the CLI's figure there is a list-price estimate of plan quota, not a charge, so it is shown separately as plan quota. Only API-key or custom-cmd runs count toward the limit.
 - **Infrastructure failures** (429, 5xx, timeouts) don't count as worker attempts. dlm backs off and retries, and halts after too many in a row.
 - **Notifications:** `notify.cmd` runs a command of yours when something new needs you.
 
@@ -408,7 +408,7 @@ Add `--help` to any command to print its help without running it.
 | Key | Default | Meaning |
 |---|---|---|
 | `autonomy.level` | `1` | L0 / L1 / L2 (see above) |
-| `budget.daily_usd` | `5` | Stop dispatching after this much today |
+| `budget.daily_usd` | `5` | Stop dispatching after this much today (plan quota on dlm accounts doesn't count) |
 | `caps.parallel` | `3` | Workers at once in this project |
 | `caps.attempts` | `3` | Tries per leg before the node is blocked |
 | `caps.lease_minutes` | `90` | How long a worker may run |
