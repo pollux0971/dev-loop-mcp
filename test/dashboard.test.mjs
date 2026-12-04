@@ -118,6 +118,17 @@ describe('dlm dashboard(唯讀主控台)', () => {
     }
   });
 
+  test('the planning stream answers an open hand try in place, and the hint counts hand tries as waiting', () => {
+    // v4.13 real run: the e2e card listed the scenarios but had no box to answer in, and the hint said nothing waited
+    const page = readFileSync(join(REPO, 'tools/lib/dashboard.html'), 'utf8');
+    const branch = page.slice(page.indexOf("} else if (e.type === 'e2e_request') {\n      var n = nodeById"), page.indexOf("} else if (e.type === 'e2e_confirm') {\n      st.appendChild"));
+    assert.ok(branch.length > 0, 'planning-stream e2e_request branch found');
+    assert.match(branch, /data\.e2e\.filter\(function\(x\)\{ return x\.id === e\.node; \}\)/);
+    assert.match(branch, /e2eBox\(w\)/);
+    assert.match(page, /var nWait = data\.decisions\.length \+ data\.e2e\.length;/);
+    assert.doesNotMatch(page, /var q = data\.decisions\[0\];\n  grid\.appendChild/);
+  });
+
   test('不認得的旗標直接拒絕', () => {
     const proj = makeProject();
     const r = run(`node ${join(REPO, 'tools', 'dlm.mjs')} dashboard --open`, { cwd: proj });

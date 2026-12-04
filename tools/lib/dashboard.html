@@ -1117,7 +1117,9 @@ function renderPlanning(main){
       var n = nodeById(e.node);
       st.appendChild(el('div', { cls:'ps-msg ps-b' }, [el('div', { cls:'lbl', text:'Front · 請你試用 ' + e.node + ' · ' + when(e.ts) }),
         el('div', { cls:'b' }, [(n ? n.title + ' 已經合併,請親手跑一次這些場景:' : '請親手試用:'),
-          el('div', { cls:'opts' }, (r.scenarios || []).map(function(sc){ return el('div', { cls:'gopt' }, [span('gk', '@e2e'), span('gt', sc.name || (sc.file + ':' + sc.line))]); }))])]));
+          // v4.13 real run: the hand-try card listed the scenarios with nothing to answer in; an open one gets the answer box
+          (function(){ var w = data.e2e.filter(function(x){ return x.id === e.node; })[0]; return w ? e2eBox(w) :
+            el('div', { cls:'opts' }, (r.scenarios || []).map(function(sc){ return el('div', { cls:'gopt' }, [span('gk', '@e2e'), span('gt', sc.name || (sc.file + ':' + sc.line))]); })); })()])]));
     } else if (e.type === 'e2e_confirm') {
       st.appendChild(el('div', { cls:'ps-msg me' }, [el('div', { cls:'lbl', text:'你 · 試用 ' + (r.ok === false ? '不通過' : '通過') + ' · ' + when(e.ts) }), el('div', { cls:'b', text:r.verbatim || (r.ok ? 'yes' : 'no') })]));
     } else if (e.type === 'halt' || e.type === 'resume') {
@@ -1125,11 +1127,11 @@ function renderPlanning(main){
     }
   });
   if (!st.childNodes.length) st.appendChild(el('div', { cls:'empty-pane', text:'還沒有規劃紀錄。在 Front(Claude Code 的 /inbox 視窗)說你想做什麼,intake 會先畫路線圖、再寫 gherkin 給你批准。' }));
-  var q = data.decisions[0];
+  var nWait = data.decisions.length + data.e2e.length;
   grid.appendChild(el('div', { cls:'ps-chat' }, [
     el('div', { cls:'pch' }, [span('av', 'F'), span('nm', 'Front · intake'), span('ph', 'idea → 路線圖 → gherkin → DAG')]),
     st,
-    el('div', { cls:'ps-free' }, [el('div', { cls:'hint', text: q ? (LIVE ? '有 ' + data.decisions.length + ' 件要你決定:在上面的卡片或最下面那排回答,也可以在 Front 說。' : '有 ' + data.decisions.length + ' 件要你決定(在 Front 回答)') : '要新功能或改需求,在 Front 說。' })])
+    el('div', { cls:'ps-free' }, [el('div', { cls:'hint', text: nWait ? (LIVE ? '有 ' + nWait + ' 件等你:在上面的卡片或最下面那排回答,也可以在 Front 說。' : '有 ' + nWait + ' 件等你(用 dlm dashboard --serve 開才能在頁面回答,或在 Front 說)') : '要新功能或改需求,在 Front(Claude Code)說;這裡不是輸入框。' })])
   ]));
 
   // Right: roadmap progress
