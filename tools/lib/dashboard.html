@@ -336,6 +336,14 @@ code.copy:hover{background:var(--s4)} code.copy.done{color:var(--pass)}
 .ps-free .askrow button{flex:none;background:var(--you);color:#1a1424;border:0;border-radius:var(--r-pill);padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
 .ps-free .askrow button:disabled{opacity:.5;cursor:default}
 .ps-msg.ask-wait .b{color:var(--faint);font-style:italic}
+.ps-free .askimgs{display:flex;gap:8px;flex-wrap:wrap;padding:0 4px}
+.ps-free .askimg{position:relative}
+.ps-free .askimg img{height:56px;max-width:120px;object-fit:cover;border-radius:8px;border:1px solid var(--line);display:block}
+.ps-free .askimg button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;border:0;background:var(--fail);color:#fff;font-size:12px;line-height:20px;padding:0;cursor:pointer}
+.ps-free .askrow .attach{background:var(--s3);color:var(--text);padding:10px 13px}
+.ps-free.drop{outline:2px dashed var(--you);outline-offset:-4px}
+.ps-msg .shots{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.ps-msg .shots img{max-height:160px;max-width:100%;border-radius:10px;display:block}
 .ps-msg.ask-fail .b{border-left:3px solid var(--fail)}
 .stepper{background:var(--bg);border-radius:var(--r-lg);padding:20px 18px;overflow-y:auto;min-height:0}
 .stepper .sh{font-family:var(--mono);font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--faint);margin-bottom:18px;display:flex;align-items:center;gap:8px}
@@ -1048,7 +1056,11 @@ function brownfieldBanner(){
 
 /** One question and its answer as chat bubbles. The answer is plain text (never HTML). */
 function askMsgs(st, a){
-  st.appendChild(el('div', { cls:'ps-msg me' }, [el('div', { cls:'lbl', text:'你 · 問 · ' + when(a.ts) }), el('div', { cls:'b', text:a.q })]));
+  var shots = (a.images || []).length ? el('div', { cls:'shots' }, a.images.map(function(p){
+    var src = 'ask-file?p=' + encodeURIComponent(p);
+    return LIVE ? el('a', { href:src, target:'_blank', rel:'noopener' }, [el('img', { src:src, alt:'截圖' })]) : el('div', { cls:'w-sys', text:'截圖:' + p });
+  })) : null;
+  st.appendChild(el('div', { cls:'ps-msg me' }, [el('div', { cls:'lbl', text:'你 · 問 · ' + when(a.ts) }), el('div', { cls:'b' }, [a.q, shots])]));
   if (a.state === 'asking') { st.appendChild(el('div', { cls:'ps-msg ps-b ask-wait' }, [el('div', { cls:'lbl', text:'Front · 回答中' }), el('div', { cls:'b', text:'想一下…(通常 1–3 分鐘;不會改任何檔)' })])); return; }
   if (a.state === 'failed') { st.appendChild(el('div', { cls:'ps-msg ps-b ask-fail' }, [el('div', { cls:'lbl', text:'Front · 沒答出來 · ' + when(a.answered_ts) }), el('div', { cls:'b', text:a.error || '失敗' })])); return; }
   st.appendChild(el('div', { cls:'ps-msg ps-b' }, [el('div', { cls:'lbl', text:'Front · 答 · ' + when(a.answered_ts) + ' · 唯讀,不是決定' }), el('div', { cls:'b', text:a.a })]));
@@ -1058,24 +1070,60 @@ function askBar(nWait){
   var waitHint = nWait ? (LIVE ? '有 ' + nWait + ' 件等你:在上面的卡片或最下面那排回答。' : '有 ' + nWait + ' 件等你(用 dlm dashboard --serve 開才能在頁面回答,或在 Front 說)') : '';
   if (!LIVE) return el('div', { cls:'ps-free' }, [el('div', { cls:'hint', text: waitHint || '這是存下來的頁面:要問問題用 dlm dashboard --serve 開,或在終端機跑 dlm ask "問題"。' })]);
   var busy = (data.asks || []).some(function(a){ return a.state === 'asking'; });
-  var ta = el('textarea', { rows:'1', 'aria-label':'問 Front 一個問題', placeholder: busy ? '上一個問題還在回答…' : '問 Front 一個問題(例:v2 什麼時候開始?I1 怎麼玩?)Enter 送出,Shift+Enter 換行' });
+  var ta = el('textarea', { rows:'1', 'aria-label':'問 Front 一個問題', placeholder: busy ? '上一個問題還在回答…' : '問 Front 一個問題,可以 Ctrl+V 貼截圖(例:這個錯誤怎麼辦?)Enter 送出,Shift+Enter 換行' });
   ta.value = ui.drafts.ask || '';
   ta.oninput = function(){ ui.drafts.ask = ta.value; };
   var btn = el('button', { text:'問', onclick:function(){ send(); } });
   if (busy) btn.disabled = true;
+  // Screenshots: paste (Ctrl+V), drop onto the box, or pick files. Kept in ui.askImgs until sent; at most 4, 5 MB each.
+  ui.askImgs = ui.askImgs || [];
+  var msg = msgLine('ask') || el('div', { cls:'amsg', role:'status', style:'display:none' });
+  function say(text){ ui.amsg.ask = { ok:false, text:text }; msg.className = 'amsg bad'; msg.textContent = text; msg.style.display = ''; }
+  var thumbs = el('div', { cls:'askimgs' });
+  function drawThumbs(){
+    thumbs.textContent = '';
+    ui.askImgs.forEach(function(im, i){
+      thumbs.appendChild(el('div', { cls:'askimg' }, [el('img', { src:im.data, alt:'要附上的截圖 ' + (i + 1) }),
+        el('button', { 'aria-label':'拿掉這張', text:'×', onclick:function(){ ui.askImgs.splice(i, 1); drawThumbs(); } })]));
+    });
+    thumbs.style.display = ui.askImgs.length ? '' : 'none';
+  }
+  function addFiles(files){
+    Array.prototype.forEach.call(files || [], function(f){
+      if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { say('只收 PNG、JPEG、GIF、WebP 的圖'); return; }
+      if (f.size > 5 * 1024 * 1024) { say('一張圖最多 5 MB'); return; }
+      if (ui.askImgs.length >= 4) { say('一次最多 4 張圖'); return; }
+      var rd = new FileReader();
+      rd.onload = function(){ if (ui.askImgs.length < 4) { ui.askImgs.push({ data:String(rd.result) }); drawThumbs(); } };
+      rd.readAsDataURL(f);
+    });
+  }
+  ta.onpaste = function(ev){
+    var items = (ev.clipboardData && ev.clipboardData.items) || [], files = [];
+    for (var i = 0; i < items.length; i++) if (items[i].kind === 'file') { var f = items[i].getAsFile(); if (f) files.push(f); }
+    if (files.length) { ev.preventDefault(); addFiles(files); }
+  };
+  var pick = el('input', { type:'file', accept:'image/png,image/jpeg,image/gif,image/webp', multiple:'multiple', style:'display:none' });
+  pick.onchange = function(){ addFiles(pick.files); pick.value = ''; };
+  var attach = el('button', { cls:'attach', title:'附上截圖(也可以直接 Ctrl+V 貼上或拖進來)', 'aria-label':'附上截圖', text:'🖼', onclick:function(){ pick.click(); } });
   function send(){
     var q = (ta.value || '').trim();
-    if (!q || btn.disabled) return;
+    if ((!q && !ui.askImgs.length) || btn.disabled) return;
     btn.disabled = true;
     ta.blur(); // the page does not refresh while a box has focus, and the answer should show up by itself
-    postJson('api/ask', { question:q }, function(j){
+    postJson('api/ask', { question:q, images:ui.askImgs.map(function(im){ return { data:im.data }; }) }, function(j){
       ui.amsg.ask = { ok:j.ok, text:j.ok ? (j.out || '送出了') : (j.out || '失敗') };
-      if (j.ok) delete ui.drafts.ask;
+      if (j.ok) { delete ui.drafts.ask; ui.askImgs = []; }
       acctRefresh().then(render, render);
     });
   }
   ta.onkeydown = function(ev){ if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); } };
-  return el('div', { cls:'ps-free ask' }, [waitHint ? el('div', { cls:'askhint', text:waitHint }) : null, el('div', { cls:'askrow' }, [ta, btn]), msgLine('ask')]);
+  drawThumbs();
+  var bar = el('div', { cls:'ps-free ask' }, [waitHint ? el('div', { cls:'askhint', text:waitHint }) : null, thumbs, el('div', { cls:'askrow' }, [attach, ta, btn, pick]), msg]);
+  bar.ondragover = function(ev){ ev.preventDefault(); bar.classList.add('drop'); };
+  bar.ondragleave = function(){ bar.classList.remove('drop'); };
+  bar.ondrop = function(ev){ ev.preventDefault(); bar.classList.remove('drop'); addFiles(ev.dataTransfer && ev.dataTransfer.files); };
+  return bar;
 }
 
 function renderPlanning(main){

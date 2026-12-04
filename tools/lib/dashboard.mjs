@@ -16,7 +16,7 @@ import { computeSnapshot } from './snapshot.mjs';
 import { openDecisions, pendingE2e, pipelineFor, replay } from './state.mjs';
 import { ASIS, readBaseline } from './brownfield.mjs';
 import { CLIS, ROLES, accountUsage, globalUsage, loadAccounts } from './accounts.mjs';
-import { askData, startAsk } from './ask.mjs';
+import { askData, askImageType, startAsk } from './ask.mjs';
 
 /** Decisions that exist only while building (not new-feature proposals node: or hand trials; those two are handled on the planning page). */
 const BUILD_REFS = /^(accept|escalation|stuck|testfix|spawn):/;
@@ -337,7 +337,7 @@ function sameToken(a, b) {
 }
 
 /** POST /api/*: accepts only pages from this machine and this launch (Host / Origin is 127.0.0.1, has x-dlm-token, JSON). toArgv turns the body into dlm CLI arguments (no shell). */
-function postApi(root, req, res, { token, port }, toArgv) {
+function postApi(root, req, res, { token, port, maxBytes = 16384 }, toArgv) {
   const hosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   const send = (code, obj) => res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(JSON.stringify(obj));
   if (!hosts.includes(req.headers.host)) return send(403, { ok: false, out: 'Host 不對' });
@@ -345,7 +345,7 @@ function postApi(root, req, res, { token, port }, toArgv) {
   if (!sameToken(req.headers['x-dlm-token'], token)) return send(403, { ok: false, out: 'token 不對(重新整理頁面)' });
   if (!String(req.headers['content-type'] ?? '').startsWith('application/json')) return send(415, { ok: false, out: '要 JSON' });
   let raw = '';
-  req.on('data', (c) => { raw += c; if (raw.length > 16384) req.destroy(); });
+  req.on('data', (c) => { raw += c; if (raw.length > maxBytes) req.destroy(); });
   req.on('end', () => {
     let argv;
     try { argv = toArgv(JSON.parse(raw)); } catch (e) { return send(400, { ok: false, out: e.message }); }
@@ -364,13 +364,21 @@ export function serveDashboard(root, { port = 7171, intervalMs = 5000, log = con
   const server = createServer((req, res) => {
     const path = req.url.split('?')[0];
     const posts = { '/api/account': accountArgv, '/api/decide': (b) => decideArgv(root, b), '/api/confirm': (b) => confirmArgv(root, b),
-      '/api/ask': (b) => ({ out: '問題送出了,回答好了會出現在對話裡', ...startAsk(root, b?.question) }) };
-    if (req.method === 'POST' && posts[path]) { postApi(root, req, res, { token, port: bound }, posts[path]); return; }
+      '/api/ask': (b) => ({ out: '問題送出了,回答好了會出現在對話裡', ...startAsk(root, b?.question, { images: b?.images ?? null }) }) };
+    // Screenshots ride in the question's JSON (4 x 5 MB as base64); every other POST stays small
+    if (req.method === 'POST' && posts[path]) { postApi(root, req, res, { token, port: bound, maxBytes: path === '/api/ask' ? 30 * 1024 * 1024 : 16384 }, posts[path]); return; }
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
     try {
       if (path === '/data.json') {
         res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         res.end(JSON.stringify(dashboardData(root)));
+      } else if (path === '/ask-file') {
+        // A screenshot attached to a question: only paths dlm itself wrote under .dlm/ask-files (checked by pattern, no ..)
+        const rel = new URL(req.url, 'http://x').searchParams.get('p') ?? '';
+        const type = askImageType(rel);
+        if (!type || !existsSync(join(root, rel))) { res.writeHead(404).end(); return; }
+        res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+        res.end(readFileSync(join(root, rel)));
       } else if (path === '/') {
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(renderDashboard(dashboardData(root), { live: true, intervalMs, token }));
