@@ -60,6 +60,7 @@ nightmare-assault 是一個既有的 Python 專案(LLM 驅動的文字恐怖遊�
 | F19 | `horror-endings/v1.1` 做完、自己的 3 個場景全綠,卻卡在驗收:worker 的提案沒寫 accept,dlm 抄了 I1 的 `accept.py docs/integration/i1.feature`,那是父節點的場景,子節點不准寫它的步驟,永遠過不了 | 會:提案沒寫 accept 的子節點都會 | 4.13 修:父節點的指令裡有父節點的 gherkin,就換成子節點的 gherkin;已經建好的節點不會自動改 |
 | F20 | I1 合併、請使用者試玩:說明只有一句「用 `scripts/run.py <套件>`」,這個專案沒有這個檔(dlm 在既有專案只裝 `accept.py`);worker 這棒只跑了測試,沒留下開程式的指令 | 會:既有的 Python 專案都沒有 run.py | 4.13 修:提示要有 `scripts/run.py` 才給;沒指令時直說,指到 README 和 report |
 | F21 | 使用者打開主控台(`dlm dashboard --serve`)要回答 I1 的試用:規劃頁的「請你試用」卡片只有場景、沒有輸入框;底下那行像輸入框的其實是提示,還寫「要新功能在 Front 說」,看起來像沒事等他 | 會:每一版都要人試用 | 4.13 修:等你的試用卡片直接有感想欄和可以/不行按鈕;提示把試用也算成等你 |
+| F22 | 主控台只能看和按按鈕,使用者想直接問問題(「我要詢問問題的輸入框」),只能回 Claude Code 問 | 會 | 4.13 加:規劃頁的問答框與 `dlm ask`,借 Critic 的帳號唯讀回答,不進帳本、不算決定 |
 
 ## 還沒解決
 

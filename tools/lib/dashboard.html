@@ -329,6 +329,14 @@ code.copy:hover{background:var(--s4)} code.copy.done{color:var(--pass)}
 .sysln b{color:var(--pass);font-weight:500}
 .ps-free{display:flex;gap:9px;padding:11px 14px;background:var(--s2);align-items:center}
 .ps-free .hint{flex:1;min-width:0;background:var(--s3);border-radius:var(--r-pill);color:var(--faint);font-size:13px;padding:10px 16px}
+.ps-free.ask{flex-direction:column;align-items:stretch;gap:6px}
+.ps-free .askhint{font-size:12px;color:var(--gate);padding:0 4px}
+.ps-free .askrow{display:flex;gap:9px;align-items:flex-end}
+.ps-free .askrow textarea{flex:1;min-width:0;min-height:42px;max-height:160px;resize:vertical;background:var(--s3);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:10px 16px;font:inherit;font-size:13px;line-height:1.5}
+.ps-free .askrow button{flex:none;background:var(--you);color:#1a1424;border:0;border-radius:var(--r-pill);padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
+.ps-free .askrow button:disabled{opacity:.5;cursor:default}
+.ps-msg.ask-wait .b{color:var(--faint);font-style:italic}
+.ps-msg.ask-fail .b{border-left:3px solid var(--fail)}
 .stepper{background:var(--bg);border-radius:var(--r-lg);padding:20px 18px;overflow-y:auto;min-height:0}
 .stepper .sh{font-family:var(--mono);font-size:11px;letter-spacing:.6px;text-transform:uppercase;color:var(--faint);margin-bottom:18px;display:flex;align-items:center;gap:8px}
 .stepper .sh .md{margin-left:auto;font-size:10.5px;padding:3px 9px;border-radius:var(--r-pill);background:rgba(205,180,255,.16);color:var(--you);text-transform:none}
@@ -1038,6 +1046,38 @@ function brownfieldBanner(){
   return el('div', openAttrs('bf', 'bf-banner'), [items[0], span(bad ? 'warn' : 'ok', bad ? '有要處理的 ▸' : '✓ ▸'), el('span', { cls:'bf-more' }, items.slice(1))]);
 }
 
+/** One question and its answer as chat bubbles. The answer is plain text (never HTML). */
+function askMsgs(st, a){
+  st.appendChild(el('div', { cls:'ps-msg me' }, [el('div', { cls:'lbl', text:'你 · 問 · ' + when(a.ts) }), el('div', { cls:'b', text:a.q })]));
+  if (a.state === 'asking') { st.appendChild(el('div', { cls:'ps-msg ps-b ask-wait' }, [el('div', { cls:'lbl', text:'Front · 回答中' }), el('div', { cls:'b', text:'想一下…(通常 1–3 分鐘;不會改任何檔)' })])); return; }
+  if (a.state === 'failed') { st.appendChild(el('div', { cls:'ps-msg ps-b ask-fail' }, [el('div', { cls:'lbl', text:'Front · 沒答出來 · ' + when(a.answered_ts) }), el('div', { cls:'b', text:a.error || '失敗' })])); return; }
+  st.appendChild(el('div', { cls:'ps-msg ps-b' }, [el('div', { cls:'lbl', text:'Front · 答 · ' + when(a.answered_ts) + ' · 唯讀,不是決定' }), el('div', { cls:'b', text:a.a })]));
+}
+/** The box at the bottom of the planning chat: ask Front a question (live page only). Decisions still go through their buttons. */
+function askBar(nWait){
+  var waitHint = nWait ? (LIVE ? '有 ' + nWait + ' 件等你:在上面的卡片或最下面那排回答。' : '有 ' + nWait + ' 件等你(用 dlm dashboard --serve 開才能在頁面回答,或在 Front 說)') : '';
+  if (!LIVE) return el('div', { cls:'ps-free' }, [el('div', { cls:'hint', text: waitHint || '這是存下來的頁面:要問問題用 dlm dashboard --serve 開,或在終端機跑 dlm ask "問題"。' })]);
+  var busy = (data.asks || []).some(function(a){ return a.state === 'asking'; });
+  var ta = el('textarea', { rows:'1', 'aria-label':'問 Front 一個問題', placeholder: busy ? '上一個問題還在回答…' : '問 Front 一個問題(例:v2 什麼時候開始?I1 怎麼玩?)Enter 送出,Shift+Enter 換行' });
+  ta.value = ui.drafts.ask || '';
+  ta.oninput = function(){ ui.drafts.ask = ta.value; };
+  var btn = el('button', { text:'問', onclick:function(){ send(); } });
+  if (busy) btn.disabled = true;
+  function send(){
+    var q = (ta.value || '').trim();
+    if (!q || btn.disabled) return;
+    btn.disabled = true;
+    ta.blur(); // the page does not refresh while a box has focus, and the answer should show up by itself
+    postJson('api/ask', { question:q }, function(j){
+      ui.amsg.ask = { ok:j.ok, text:j.ok ? (j.out || '送出了') : (j.out || '失敗') };
+      if (j.ok) delete ui.drafts.ask;
+      acctRefresh().then(render, render);
+    });
+  }
+  ta.onkeydown = function(ev){ if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); send(); } };
+  return el('div', { cls:'ps-free ask' }, [waitHint ? el('div', { cls:'askhint', text:waitHint }) : null, el('div', { cls:'askrow' }, [ta, btn]), msgLine('ask')]);
+}
+
 function renderPlanning(main){
   main.appendChild(el('div', { cls:'header' }, [
     el('div', { cls:'story' }, [el('div', { cls:'sid', text:'PLANNING · intake' }), el('div', { cls:'obj', text:'你和 Front 一起把需求變成路線圖、gherkin 與 DAG 節點的紀錄' })]),
@@ -1055,7 +1095,13 @@ function renderPlanning(main){
   // Left: chat
   var st = el('div', { cls:'ps-stream', 'data-autoscroll':'1' });
   var reqByRef = {};
+  // v4.13: questions asked from the box below, placed among the ledger events by time
+  var asks = (data.asks || []).slice(), ai = 0;
+  function flushAsks(before){
+    while (ai < asks.length && (before == null || String(asks[ai].ts) < String(before))) askMsgs(st, asks[ai++]);
+  }
   data.timeline.forEach(function(e){
+    flushAsks(e.ts);
     if (!TALK[e.type]) return;
     var r = e.raw || {};
     if (e.type === 'decision_request') {
@@ -1126,12 +1172,13 @@ function renderPlanning(main){
       st.appendChild(el('div', { cls:'sysln', text:'dlm ▸ ' + e.text }));
     }
   });
+  flushAsks(null);
   if (!st.childNodes.length) st.appendChild(el('div', { cls:'empty-pane', text:'還沒有規劃紀錄。在 Front(Claude Code 的 /inbox 視窗)說你想做什麼,intake 會先畫路線圖、再寫 gherkin 給你批准。' }));
   var nWait = data.decisions.length + data.e2e.length;
   grid.appendChild(el('div', { cls:'ps-chat' }, [
     el('div', { cls:'pch' }, [span('av', 'F'), span('nm', 'Front · intake'), span('ph', 'idea → 路線圖 → gherkin → DAG')]),
     st,
-    el('div', { cls:'ps-free' }, [el('div', { cls:'hint', text: nWait ? (LIVE ? '有 ' + nWait + ' 件等你:在上面的卡片或最下面那排回答,也可以在 Front 說。' : '有 ' + nWait + ' 件等你(用 dlm dashboard --serve 開才能在頁面回答,或在 Front 說)') : '要新功能或改需求,在 Front(Claude Code)說;這裡不是輸入框。' })])
+    askBar(nWait)
   ]));
 
   // Right: roadmap progress
@@ -1330,7 +1377,7 @@ if (LIVE) setInterval(function(){
   fetch('data.json', { cache:'no-store' }).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function(nd){
     var back = !!ui.offline;
     ui.offline = null;
-    if (!back && nd.ledger_seq === data.ledger_seq && JSON.stringify(nd.in_progress) === JSON.stringify(data.in_progress)) return;
+    if (!back && nd.ledger_seq === data.ledger_seq && JSON.stringify(nd.in_progress) === JSON.stringify(data.in_progress) && JSON.stringify(nd.asks) === JSON.stringify(data.asks)) return;
     data = nd;
     if (!ui.pinned) ui.node = null;
     if (ui.cursor == null || back) render();

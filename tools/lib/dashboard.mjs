@@ -16,6 +16,7 @@ import { computeSnapshot } from './snapshot.mjs';
 import { openDecisions, pendingE2e, pipelineFor, replay } from './state.mjs';
 import { ASIS, readBaseline } from './brownfield.mjs';
 import { CLIS, ROLES, accountUsage, globalUsage, loadAccounts } from './accounts.mjs';
+import { askData, startAsk } from './ask.mjs';
 
 /** Decisions that exist only while building (not new-feature proposals node: or hand trials; those two are handled on the planning page). */
 const BUILD_REFS = /^(accept|escalation|stuck|testfix|spawn):/;
@@ -149,6 +150,8 @@ export function dashboardData(root, extra = {}) {
     dispatches,
     proposals: readProposals(root),
     roadmap: readRoadmap(root),
+    // v4.13: questions asked from the page and their answers (.dlm/ask.jsonl; not the ledger)
+    asks: askData(root),
     caps: snapshot.caps,
     ...extra,
   };
@@ -346,6 +349,8 @@ function postApi(root, req, res, { token, port }, toArgv) {
   req.on('end', () => {
     let argv;
     try { argv = toArgv(JSON.parse(raw)); } catch (e) { return send(400, { ok: false, out: e.message }); }
+    // A handler that already did its work (the question box starts its answer in the background) replies directly
+    if (!Array.isArray(argv)) return send(200, { ok: true, ...argv });
     const r = spawnSync(process.execPath, [DLM, ...argv], { cwd: root, encoding: 'utf8', timeout: 60000 });
     const out = `${r.stdout ?? ''}${r.stderr ?? ''}`.trim();
     return send(200, { ok: r.status === 0, out });
@@ -358,7 +363,8 @@ export function serveDashboard(root, { port = 7171, intervalMs = 5000, log = con
   let bound = port;
   const server = createServer((req, res) => {
     const path = req.url.split('?')[0];
-    const posts = { '/api/account': accountArgv, '/api/decide': (b) => decideArgv(root, b), '/api/confirm': (b) => confirmArgv(root, b) };
+    const posts = { '/api/account': accountArgv, '/api/decide': (b) => decideArgv(root, b), '/api/confirm': (b) => confirmArgv(root, b),
+      '/api/ask': (b) => ({ out: '問題送出了,回答好了會出現在對話裡', ...startAsk(root, b?.question) }) };
     if (req.method === 'POST' && posts[path]) { postApi(root, req, res, { token, port: bound }, posts[path]); return; }
     if (req.method !== 'GET') { res.writeHead(405).end(); return; }
     try {
@@ -379,7 +385,7 @@ export function serveDashboard(root, { port = 7171, intervalMs = 5000, log = con
     server.once('error', reject);
     server.listen(port, '127.0.0.1', () => {
       bound = server.address().port;
-      log(`主控台:http://127.0.0.1:${bound}/ (每 ${intervalMs / 1000} 秒更新;要你決定的事可以直接在頁面回答;「帳號」頁可以設定訂閱帳號;Ctrl+C 結束)`);
+      log(`主控台:http://127.0.0.1:${bound}/ (每 ${intervalMs / 1000} 秒更新;要你決定的事可以直接在頁面回答、也可以問問題;「帳號」頁可以設定訂閱帳號;Ctrl+C 結束)`);
       resolveP(server);
     });
   });

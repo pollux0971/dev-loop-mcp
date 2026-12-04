@@ -25,6 +25,7 @@ import { serveMcp, toolList } from './lib/mcp.mjs';
 import { BASELINE, onboard, recordBaseline } from './lib/brownfield.mjs';
 import { commitAll } from './lib/git.mjs';
 import { confirmE2e, decide, renderInbox, resume, show, unblockByUser } from './lib/inbox.mjs';
+import { runAsk } from './lib/ask.mjs';
 import { REPO_ROOT, init, initPlan, upgrade } from './lib/install.mjs';
 import { applyProposal, proposeBundle, proposeFeature } from './lib/intake.mjs';
 import { append, readEvents } from './lib/ledger.mjs';
@@ -69,7 +70,8 @@ const HELP = `dlm —— dev-loop-mcp v${VERSION}
   dlm unblock <node> --verbatim "..."          使用者親自解除封鎖
   dlm settings [--autonomy 0|1|2] [--budget 8] [--parallel 3] --verbatim "..."   改自治等級、每日預算、同時幾個 worker(只改有給的)
   dlm status [--json]
-  dlm dashboard [--out file.html] [--serve [port]]   視覺化主控台:寫成一個 HTML 檔,或開本機頁面即時更新(--serve 時可以直接回答等你的事、在「帳號」頁設定帳號)
+  dlm dashboard [--out file.html] [--serve [port]]   視覺化主控台:寫成一個 HTML 檔,或開本機頁面即時更新(--serve 時可以直接回答等你的事、問問題、在「帳號」頁設定帳號)
+  dlm ask "問題"                              問一個問題:借用 Critic 的帳號唯讀回答(不改檔、不替你決定;紀錄在 .dlm/ask.jsonl)
   (--verbatim 是你的原話,可省略;對得上 hook 簽章過的原話時,事件會記下那句話的 hash)
 
 訂閱帳號(v4.6,一個角色可以輪流用好幾個帳號,被限流就換下一個)
@@ -234,7 +236,7 @@ async function main() {
 const FLAGS = {
   init: ['name', 'existing', 'no-commit', 'stack', 'dry-run'], setup: ['yes', 'answers'], doctor: ['json'], upgrade: ['dry-run'],
   tick: [], run: ['interval', 'max-ticks', 'until-idle', 'daemon', 'stop'],
-  status: ['json'], dashboard: ['out', 'serve', 'interval'], inbox: ['no-mark'], show: [], decide: ['verbatim', 'as'], confirm: ['verbatim'],
+  status: ['json'], dashboard: ['out', 'serve', 'interval'], inbox: ['no-mark'], show: [], ask: ['id'], decide: ['verbatim', 'as'], confirm: ['verbatim'],
   halt: ['reason', 'keep-workers'], resume: ['verbatim'], unblock: ['verbatim'],
   intake: ['spec', 'gherkin', 'supersedes'], onboard: ['no-commit'], baseline: ['no-commit'], check: [], gates: [], render: [], stats: [], hook: [],
   settings: ['autonomy', 'budget', 'parallel', 'verbatim'],
@@ -463,6 +465,14 @@ async function dispatchCommand(cmd, rest) {
     case 'inbox':
       console.log(renderInbox(root, { markSeen: !flags['no-mark'] }));
       return 0;
+    case 'ask': {
+      // v4.13: the dashboard's question box runs `dlm ask --id <id>` in the background; from a terminal, the question is the argument
+      const id = flags.id && flags.id !== true ? String(flags.id) : null;
+      const r = runAsk(root, id ? { id } : { question: needPos(pos.join(' ').trim() || undefined, 'question', 'dlm ask "你的問題"') });
+      if (r.state === 'answered') { console.log(r.a); return 0; }
+      console.error(r.error ?? `問題 ${r.id} 狀態:${r.state}`);
+      return 1;
+    }
     case 'show':
       console.log(show(root, needPos(pos[0], 'ref', 'dlm show <ref|節點|dispatch>(dlm inbox 會列出 ref)')));
       return 0;
